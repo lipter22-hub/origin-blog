@@ -1,0 +1,27 @@
+# 5.1 Nacos Config：admin 可热更新业务配置
+#
+# 只放"运行期改完立即生效"的开关/阈值，不放数据源密码、JWT 密钥、
+# 内部签名密钥、AI Key 等敏感配置（这些继续由项目根 .env 注入）。
+#
+# 说明：
+#   · rate-limit.overrides 的 key 约定为 "<ControllerSimpleName>-<methodName>"；
+#     没有配置的接口回退到 @RateLimit 注解上的默认值。
+#   · 用 '-' 而不是 '#'：Nacos 配置解析成扁平 property name 后，Binder 会丢掉
+#     '#'（实测变成 PublicArticleControllerlist），导致 override 永远不命中。
+#   · 当前 25 个 @RateLimit 方法没有重载冲突；将来出现重载再扩展 key 规则。
+#   · resilience.*.enabled 是 5.2 的熔断 A/B 开关，热更新已验证；
+#     阈值在 CircuitBreaker 创建后不可变，改阈值仍需重启。
+cms:
+  rate-limit:
+    # 默认不覆盖，使用各接口 @RateLimit 注解值。
+    # 需要临时调整某个接口时在此加 override，例如：
+    # "PublicArticleController-list":
+    #   capacity: 2
+    #   refill-rate: 1
+    #   refill-period: 60
+    overrides: {}
+  resilience:
+    ai:
+      enabled: true
+    content-read:
+      enabled: true

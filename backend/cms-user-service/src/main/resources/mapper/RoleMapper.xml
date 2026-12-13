@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.example.cmsuser.modules.role.mapper.RoleMapper">
+
+    <!-- 通用结果映射（可选，用于关联字段与实体属性） -->
+    <resultMap id="BaseResultMap" type="org.example.cmsuser.modules.role.entity.Role">
+
+    </resultMap>
+
+
+
+</mapper>

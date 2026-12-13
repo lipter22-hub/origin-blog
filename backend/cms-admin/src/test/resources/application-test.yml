@@ -1,0 +1,66 @@
+# 单元测试专用配置：不依赖本机 MySQL / RabbitMQ / Nacos / 外部 AI 服务。
+# 目的：让 CI（Gitee Go）能在干净容器里跑 cms-admin 的 Spring 上下文测试。
+spring:
+  # 测试用 H2 内存库；test-schema.sql 只建测试需要的核心表
+  datasource:
+    url: jdbc:h2:mem:testdb;MODE=MySQL;DATABASE_TO_LOWER=TRUE;INIT=CREATE SCHEMA IF NOT EXISTS CMS_DB
+    driver-class-name: org.h2.Driver
+    username: sa
+    password:
+  sql:
+    init:
+      mode: always
+      schema-locations: classpath:test-schema.sql
+      data-locations: classpath:test-data.sql
+
+  # 测试不启动 Rabbit 监听器，也不让 RabbitAdmin 在启动时连 Broker
+  rabbitmq:
+    dynamic: false
+    listener:
+      simple:
+        auto-startup: false
+      direct:
+        auto-startup: false
+
+  # admin 的上下文里有 Nacos Config/Discovery 自动配置；测试显式关掉，避免访问 localhost:8848
+  cloud:
+    nacos:
+      config:
+        enabled: false
+      discovery:
+        enabled: false
+
+  # AiAuditServiceImpl / AiSummaryServiceImpl 用 @Value 直接取这两个 key；
+  # dev profile 从 .env 注入，测试 profile 给假值即可，不会发起真实调用
+  ai:
+    dashscope:
+      api-key: test-dashscope-api-key
+      chat:
+        options:
+          model: qwen-turbo
+
+# JwtTokenProvider 构造时要求这两个属性存在
+jwt:
+  secret: test-jwt-secret-for-unit-test-only-32bytes
+  expiration: 3600000
+
+# Feign 内部签名自动配置 matchIfMissing=true，secret 必须存在且长度足够；
+# 服务端签名过滤器 CmsInternalSignatureAutoConfiguration 还要求 enabled=true 才装配
+cms:
+  # 测试不启动 outbox relay，也不要求 Rabbit publisher confirm
+  outbox:
+    enabled: false
+  security:
+    # admin 4.4-D 起只支持网关 header 模式；测试直接按网关模式装配 Security 链
+    mode: header
+    internal-signing:
+      enabled: true
+      secret: test-internal-signing-secret-32bytes!
+
+mybatis-plus:
+  configuration:
+    log-impl: org.apache.ibatis.logging.stdout.StdOutImpl
+
+logging:
+  level:
+    org.example.cmsadmin: DEBUG

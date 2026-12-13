@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>org.example</groupId>
+        <artifactId>cms-parent</artifactId>
+        <version>0.0.1-SNAPSHOT</version>
+        <relativePath>../pom.xml</relativePath>
+    </parent>
+
+    <artifactId>cms-common-redis</artifactId>
+    <name>cms-common-redis</name>
+    <description>
+        Redis 分布式基础设施：分布式锁、令牌桶限流、异步任务状态表。
+        主站与 ai-service 共用同一份实现（不是各自复制一套）。
+    </description>
+
+    <!--
+        ⚠️ 这个模块的准入标准（和 cms-common-core 一样要克制）：
+          只放"多个服务都要用、且语义必须一致"的 Redis 基础设施。
+          不许出现任何 org.example.cmsadmin.modules.* 的 import
+          （业务代码不许进来，否则它会长成第二个单体）。
+
+        为什么不放 cms-common-core：core 是"零 Spring"的，
+        这三个类要 StringRedisTemplate / DefaultRedisScript，进不去。
+
+        为什么用自动配置而不是让消费者扫包：
+        共享库靠"消费者记得扫我的包"才能注册 Bean，迟早会在新服务里
+        变成 NoSuchBeanDefinitionException（而且看起来像 pom 问题）。
+    -->
+    <dependencies>
+        <!-- NonceStore 接口（Step 0.5：内网签名防重放） -->
+        <dependency>
+            <groupId>org.example</groupId>
+            <artifactId>cms-common-core</artifactId>
+        </dependency>
+
+        <!-- StringRedisTemplate / DefaultRedisScript -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-data-redis</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>org.projectlombok</groupId>
+            <artifactId>lombok</artifactId>
+            <scope>provided</scope>
+        </dependency>
+
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+</project>

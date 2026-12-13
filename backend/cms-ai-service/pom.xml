@@ -1,0 +1,123 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>org.example</groupId>
+        <artifactId>cms-parent</artifactId>
+        <version>0.0.1-SNAPSHOT</version>
+        <relativePath>../pom.xml</relativePath>
+    </parent>
+
+    <artifactId>cms-ai-service</artifactId>
+    <name>cms-ai-service</name>
+    <description>
+        AI 能力服务（阶段 3.4）：RAG 索引 / 问答 / 相似检索 / 全量重建。
+        边界：只回答"给我文本和上下文，我给你结果"，不认识业务域。
+    </description>
+
+    <!--
+        ⚠️ 这个服务的依赖刻意保持很窄：
+          没有 MySQL / MyBatis（不需要业务库）
+          没有 RabbitMQ / Elasticsearch（那是主站的事）
+          没有 Spring AI（RagService 用 RestTemplate 直连 DashScope HTTP API）
+
+        结果：Milvus 挂了只有本服务起不来，主站不受影响 —— 这就是拆分的收益。
+
+        状态归属：全量重建的锁（lock:rag:reindex）和任务表（rag:reindex:task:*）
+        都在本服务里，通过 cms-common-redis 复用主站同一份实现（不是复制代码）。
+    -->
+    <dependencies>
+        <!-- Web：@RestController + RestTemplate -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-web</artifactId>
+        </dependency>
+
+        <!-- Redis：StringRedisTemplate（rag:article:* 文本缓存 + 任务表 + 锁） -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-data-redis</artifactId>
+        </dependency>
+
+        <!-- 向量库 -->
+        <dependency>
+            <groupId>io.milvus</groupId>
+            <artifactId>milvus-sdk-java</artifactId>
+            <version>${milvus.version}</version>
+        </dependency>
+
+        <!-- 解析 DashScope 的 JSON 响应（版本与主站一致，避免两边行为不同） -->
+        <dependency>
+            <groupId>com.alibaba.fastjson2</groupId>
+            <artifactId>fastjson2</artifactId>
+            <version>${fastjson2.version}</version>
+        </dependency>
+
+        <!-- 本项目的公共模块 -->
+        <dependency>
+            <groupId>org.example</groupId>
+            <artifactId>cms-common-core</artifactId>
+        </dependency>
+        <!-- Step 0.5：复用内部签名校验过滤器（/internal/** 不再裸奔） -->
+        <dependency>
+            <groupId>org.example</groupId>
+            <artifactId>cms-common-web</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.example</groupId>
+            <artifactId>cms-common-redis</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.example</groupId>
+            <artifactId>cms-api-contracts</artifactId>
+        </dependency>
+
+        <!-- 阶段 3.2：注册到 Nacos（只注册，不发现——本服务不调用别人） -->
+        <dependency>
+            <groupId>com.alibaba.cloud</groupId>
+            <artifactId>spring-cloud-starter-alibaba-nacos-discovery</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>org.projectlombok</groupId>
+            <artifactId>lombok</artifactId>
+            <scope>provided</scope>
+        </dependency>
+
+        <!-- 阶段 3.9：监控（独立端口 9085，与主站的 8082 规则一致：业务口 + 1000） -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-actuator</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.micrometer</groupId>
+            <artifactId>micrometer-registry-prometheus</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- 阶段 4.5（提前）：链路追踪 —— 版本全部由 Spring Boot BOM 管理，不手写 -->
+        <dependency>
+            <groupId>io.micrometer</groupId>
+            <artifactId>micrometer-tracing-bridge-brave</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.zipkin.reporter2</groupId>
+            <artifactId>zipkin-reporter-brave</artifactId>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-maven-plugin</artifactId>
+            </plugin>
+        </plugins>
+    </build>
+
+</project>

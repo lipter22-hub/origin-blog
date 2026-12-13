@@ -1,0 +1,692 @@
+{
+  "summary": {
+    "total": 68,
+    "passed": 68,
+    "failed": 0,
+    "cleanup": {
+      "articleIds": [
+        63
+      ],
+      "commentIds": [
+        78
+      ],
+      "categoryIds": []
+    },
+    "failures": []
+  },
+  "results": [
+    {
+      "label": "public.articles",
+      "method": "GET",
+      "url": "/public/articles?page=1&size=2",
+      "http": 200,
+      "code": 200,
+      "ok": true,
+      "msg": "success",
+      "notes": []
+    },
+    {
+      "label": "public.article.detail",
+      "method": "GET",
+      "url": "/public/articles/1",
+      "http": 200,
+      "code": 200,
+      "ok": true,
+      "msg": "success",
+      "notes": []
+    },
+    {
+      "label": "public.article.hot",
+      "method": "GET",
+      "url": "/public/articles/hot",
+      "http": 200,
+      "code": 200,
+      "ok": true,
+      "msg": "success",
+      "notes": []
+    },
+    {
+      "label": "public.article.search",
+      "method": "GET",
+      "url": "/public/articles/search?keyword=Java",
+      "http": 200,
+      "code": 200,
+      "ok": true,
+      "msg": "success",
+      "notes": []
+    },
+    {
+      "label": "public.article.similar",
+      "method": "GET",
+      "url": "/public/articles/1/similar",
+      "http": 200,
+      "code": 200,
+      "ok": true,
+      "msg": "success",
+      "notes": []
+    },
+    {
+      "label": "public.categories",
+      "method": "GET",
+      "url": "/public/categories",
+      "http": 200,
+      "code": 200,
+      "ok": true,
+      "msg": "success",
+      "notes": []
+    },
+    {
+      "label": "public.tags.all",
+      "method": "GET",
+      "url": "/public/tags/all",
+      "http": 200,
+      "code": 200,
+      "ok": true,
+      "msg": "success",
+      "notes": []
+    },
+    {
+      "label": "public.tags.hot",
+      "method": "GET",
+      "url": "/public/tags/hot",
+      "http": 200,
+      "code": 200,
+      "ok": true,
+      "msg": "success",
+      "notes": []
+    },
+    {
+      "label": "public.tag.articles",
+      "method": "GET",
+      "url": "/public/tags/1/articles",
+      "http": 200,
+      "code": 200,
+      "ok": true,
+      "msg": "success",
+      "notes": []
+    },
+    {
+      "label": "public.series.author",
+      "method": "GET",
+      "url": "/public/series/author/1",
+      "http": 200,
+      "code": 200,
+      "ok": true,
+      "msg": "success",
+      "notes": []
+    },
+    {
+      "label": "public.authors.top",
+      "method": "GET",
+      "url": "/public/authors/top",
+      "http": 200,
+      "code": 200,
+      "ok": true,
+      "msg": "success",
+      "notes": []
+    },
+    {
+      "label": "public.comments.tree",
+      "method": "GET",
+      "url": "/public/comments/article/1",
+      "http": 200,
+      "code": 200,
+      "ok": true,
+      "msg": "success",
+      "notes": []
+    },
+    {
+      "label": "public.captcha",
+      "method": "GET",
+      "url": "/public/auth/captcha",
+      "http": 200,
+      "code": null,
+      "ok": true,
+      "notes": []
+    },
+    {
+      "label": "seo.sitemap",
+      "method": "GET",
+      "url": "/sitemap.xml",
+      "http": 200,
+      "code": null,
+      "ok": true,
+      "notes": []
+    },
+    {
+      "label": "seo.robots",
+      "method": "GET",
+      "url": "/robots.txt",
+      "http": 200,
+      "code": null,
+      "ok": true,
+      "notes": []
+    },
+    {
+      "label": "public.user.profile.anon",
+      "method": "GET",
+      "url": "/public/user/profile",
+      "http": 200,
+      "code": 401,
+      "ok": true,
+      "msg": "请先登录",
+      "notes": []
+    },
+    {
+      "label": "user.info.admin",
+      "method": "GET",
+      "url": "/user/info",
+      "http": 200,
+      "code": 200,
+      "ok": true,
+      "msg": "success",
+      "notes": []
+    },
+    {
+      "label": "user.info.editor",
+      "method": "GET",
+      "url": "/user/info",
+      "http": 200,
+      "code": 200,
+      "ok": true,
+      "msg": "success",
+      "notes": []
+    },
+    {
+      "label": "public.user.profile",
+      "method": "GET",
+      "url": "/public/user/profile",
+      "http": 200,
+      "code": 200,
+      "ok": true,
+      "msg": "success",
+      "notes": []
+    },
+    {
+      "label": "public.user.articles",
+      "method": "GET",
+      "url": "/public/user/articles?page=1&size=2",
+      "http": 200,
+      "code": 200,
+      "ok": true,
+      "msg": "success",
+      "notes": []
+    },
+    {
+      "label": "public.user.drafts",
+      "method": "GET",
+      "url": "/public/user/drafts?page=1&size=2",
+      "http": 200,
+      "code": 200,
+      "ok": true,
+      "msg": "success",
+      "notes": []
+    },
+    {
+      "label": "public.user.favorites",
+      "method": "GET",
+      "url": "/public/user/favorites?page=1&size=2",
+      "http": 200,
+      "code": 200,
+      "ok": true,
+      "msg": "success",
+      "notes": []
+    },
+    {
+      "label": "public.user.following",
+      "method": "GET",
+      "url": "/public/user/following",
+      "http": 200,
+      "code": 200,
+      "ok": true,
+      "msg": "success",
+      "notes": []
+    },
+    {
+      "label": "public.user.followers",
+      "method": "GET",
+      "url": "/public/user/followers",
+      "http": 200,
+      "code": 200,
+      "ok": true,
+      "msg": "success",
+      "notes": []
+    },
+    {
+      "label": "public.user.readhistory",
+      "method": "GET",
+      "url": "/public/user/read-history?page=1&size=2",
+      "http": 200,
+      "code": 200,
+      "ok": true,
+      "msg": "success",
+      "notes": []
+    },
+    {
+      "label": "public.notifications",
+      "method": "GET",
+      "url": "/public/notifications?page=1&size=2",
+      "http": 200,
+      "code": 200,
+      "ok": true,
+      "msg": "success",
+      "notes": []
+    },
+    {
+      "label": "public.notifications.unread",
+      "method": "GET",
+      "url": "/public/notifications/unread",
+      "http": 200,
+      "code": 200,
+      "ok": true,
+      "msg": "success",
+      "notes": []
+    },
+    {
+      "label": "public.follow.check",
+      "method": "GET",
+      "url": "/public/follow/check/1",
+      "http": 200,
+      "code": 200,
+      "ok": true,
+      "msg": "success",
+      "notes": []
+    },
+    {
+      "label": "admin.article.page",
+      "method": "GET",
+      "url": "/article/page?pageNum=1&pageSize=2",
+      "http": 200,
+      "code": 200,
+      "ok": true,
+      "msg": "success",
+      "notes": []
+    },
+    {
+      "label": "admin.article.detail",
+      "method": "GET",
+      "url": "/article/1",
+      "http": 200,
+      "code": 200,
+      "ok": true,
+      "msg": "success",
+      "notes": []
+    },
+    {
+      "label": "admin.my_article.my",
+      "method": "GET",
+      "url": "/my_article/my?pageNum=1&pageSize=2",
+      "http": 200,
+      "code": 200,
+      "ok": true,
+      "msg": "success",
+      "notes": []
+    },
+    {
+      "label": "admin.category.list",
+      "method": "GET",
+      "url": "/category/list",
+      "http": 200,
+      "code": 200,
+      "ok": true,
+      "msg": "success",
+      "notes": []
+    },
+    {
+      "label": "admin.category.tree",
+      "method": "GET",
+      "url": "/category/tree",
+      "http": 200,
+      "code": 200,
+      "ok": true,
+      "msg": "success",
+      "notes": []
+    },
+    {
+      "label": "admin.series.page",
+      "method": "GET",
+      "url": "/series/page?pageNum=1&pageSize=2",
+      "http": 200,
+      "code": 200,
+      "ok": true,
+      "msg": "success",
+      "notes": []
+    },
+    {
+      "label": "admin.page.page",
+      "method": "GET",
+      "url": "/page/page?pageNum=1&pageSize=2",
+      "http": 200,
+      "code": 200,
+      "ok": true,
+      "msg": "success",
+      "notes": []
+    },
+    {
+      "label": "admin.attachment.page",
+      "method": "GET",
+      "url": "/attachment/page?pageNum=1&pageSize=2",
+      "http": 200,
+      "code": 200,
+      "ok": true,
+      "msg": "success",
+      "notes": []
+    },
+    {
+      "label": "admin.contents.content",
+      "method": "GET",
+      "url": "/contents/content",
+      "http": 200,
+      "code": 200,
+      "ok": true,
+      "msg": "success",
+      "notes": []
+    },
+    {
+      "label": "admin.dashboard.stats",
+      "method": "GET",
+      "url": "/dashboard/stats",
+      "http": 200,
+      "code": 200,
+      "ok": true,
+      "msg": "success",
+      "notes": []
+    },
+    {
+      "label": "admin.statistics.access",
+      "method": "GET",
+      "url": "/statistics/access",
+      "http": 200,
+      "code": 200,
+      "ok": true,
+      "msg": "success",
+      "notes": []
+    },
+    {
+      "label": "admin.comment.page",
+      "method": "GET",
+      "url": "/comment/page?pageNum=1&pageSize=2",
+      "http": 200,
+      "code": 200,
+      "ok": true,
+      "msg": "success",
+      "notes": []
+    },
+    {
+      "label": "admin.user.page",
+      "method": "GET",
+      "url": "/user/page?pageNum=1&pageSize=2",
+      "http": 200,
+      "code": 200,
+      "ok": true,
+      "msg": "success",
+      "notes": []
+    },
+    {
+      "label": "admin.menu.tree",
+      "method": "GET",
+      "url": "/menu/tree",
+      "http": 200,
+      "code": 200,
+      "ok": true,
+      "msg": "success",
+      "notes": []
+    },
+    {
+      "label": "admin.dept.list",
+      "method": "GET",
+      "url": "/dept/list",
+      "http": 200,
+      "code": 200,
+      "ok": true,
+      "msg": "success",
+      "notes": []
+    },
+    {
+      "label": "admin.log.page",
+      "method": "GET",
+      "url": "/log/page?pageNum=1&pageSize=2",
+      "http": 200,
+      "code": 200,
+      "ok": true,
+      "msg": "success",
+      "notes": []
+    },
+    {
+      "label": "admin.notification.page",
+      "method": "GET",
+      "url": "/notification/all?pageNum=1&pageSize=2",
+      "http": 200,
+      "code": 200,
+      "ok": true,
+      "msg": "success",
+      "notes": []
+    },
+    {
+      "label": "admin.announcement.page",
+      "method": "GET",
+      "url": "/announcement/page?pageNum=1&pageSize=2",
+      "http": 200,
+      "code": 200,
+      "ok": true,
+      "msg": "success",
+      "notes": []
+    },
+    {
+      "label": "admin.report.page",
+      "method": "GET",
+      "url": "/report/page?pageNum=1&pageSize=2",
+      "http": 200,
+      "code": 200,
+      "ok": true,
+      "msg": "success",
+      "notes": []
+    },
+    {
+      "label": "admin.category.create",
+      "method": "POST",
+      "url": "/category",
+      "http": 200,
+      "code": 200,
+      "ok": true,
+      "msg": "success",
+      "notes": []
+    },
+    {
+      "label": "web.draft.create",
+      "method": "POST",
+      "url": "/public/user/drafts",
+      "http": 200,
+      "code": 200,
+      "ok": true,
+      "msg": "success",
+      "notes": []
+    },
+    {
+      "label": "web.draft.update",
+      "method": "PUT",
+      "url": "/public/user/drafts/63",
+      "http": 200,
+      "code": 200,
+      "ok": true,
+      "msg": "success",
+      "notes": []
+    },
+    {
+      "label": "web.draft.publish",
+      "method": "PUT",
+      "url": "/public/user/drafts/63/publish",
+      "http": 200,
+      "code": 200,
+      "ok": true,
+      "msg": "success",
+      "notes": []
+    },
+    {
+      "label": "web.article.edit",
+      "method": "GET",
+      "url": "/public/user/articles/63/edit",
+      "http": 200,
+      "code": 200,
+      "ok": true,
+      "msg": "success",
+      "notes": []
+    },
+    {
+      "label": "web.article.versions",
+      "method": "GET",
+      "url": "/public/user/articles/63/versions",
+      "http": 200,
+      "code": 200,
+      "ok": true,
+      "msg": "success",
+      "notes": []
+    },
+    {
+      "label": "web.article.offline",
+      "method": "PUT",
+      "url": "/public/user/articles/63/offline",
+      "http": 200,
+      "code": 200,
+      "ok": true,
+      "msg": "success",
+      "notes": []
+    },
+    {
+      "label": "web.like.on",
+      "method": "POST",
+      "url": "/public/articles/1/like",
+      "http": 200,
+      "code": 200,
+      "ok": true,
+      "msg": "success",
+      "notes": []
+    },
+    {
+      "label": "web.like.off",
+      "method": "POST",
+      "url": "/public/articles/1/like",
+      "http": 200,
+      "code": 200,
+      "ok": true,
+      "msg": "success",
+      "notes": []
+    },
+    {
+      "label": "web.favorite.on",
+      "method": "POST",
+      "url": "/public/articles/1/favorite",
+      "http": 200,
+      "code": 200,
+      "ok": true,
+      "msg": "success",
+      "notes": []
+    },
+    {
+      "label": "web.favorite.off",
+      "method": "POST",
+      "url": "/public/articles/1/favorite",
+      "http": 200,
+      "code": 200,
+      "ok": true,
+      "msg": "success",
+      "notes": []
+    },
+    {
+      "label": "web.follow.toggle1",
+      "method": "POST",
+      "url": "/public/follow/toggle/1",
+      "http": 200,
+      "code": 200,
+      "ok": true,
+      "msg": "success",
+      "notes": []
+    },
+    {
+      "label": "web.follow.toggle2",
+      "method": "POST",
+      "url": "/public/follow/toggle/1",
+      "http": 200,
+      "code": 200,
+      "ok": true,
+      "msg": "success",
+      "notes": []
+    },
+    {
+      "label": "web.comment.create",
+      "method": "POST",
+      "url": "/public/comments",
+      "http": 200,
+      "code": 200,
+      "ok": true,
+      "msg": "success",
+      "notes": []
+    },
+    {
+      "label": "web.comment.reply",
+      "method": "POST",
+      "url": "/public/comments",
+      "http": 200,
+      "code": 200,
+      "ok": true,
+      "msg": "success",
+      "notes": []
+    },
+    {
+      "label": "web.comment.like",
+      "method": "POST",
+      "url": "/public/comments/78/like",
+      "http": 200,
+      "code": 200,
+      "ok": true,
+      "msg": "success",
+      "notes": []
+    },
+    {
+      "label": "admin.comment.delete",
+      "method": "DELETE",
+      "url": "/comment/78",
+      "http": 200,
+      "code": 200,
+      "ok": true,
+      "msg": "success",
+      "notes": []
+    },
+    {
+      "label": "web.notification.readall",
+      "method": "PUT",
+      "url": "/public/notifications/read-all",
+      "http": 200,
+      "code": 200,
+      "ok": true,
+      "msg": "success",
+      "notes": []
+    },
+    {
+      "label": "ai.ask",
+      "method": "POST",
+      "url": "/public/ai/ask",
+      "http": 200,
+      "code": 200,
+      "ok": true,
+      "msg": "success",
+      "notes": []
+    },
+    {
+      "label": "seo.sitemap.content",
+      "http": 200,
+      "ok": true,
+      "notes": []
+    },
+    {
+      "label": "web.article.delete",
+      "method": "DELETE",
+      "url": "/public/user/articles/63",
+      "http": 200,
+      "code": 200,
+      "ok": true,
+      "msg": "success",
+      "notes": []
+    }
+  ]
+}

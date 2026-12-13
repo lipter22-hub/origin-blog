@@ -1,0 +1,190 @@
+# ============================================================
+# cms-content-service 主配置（阶段 4.2 Step 1）
+#
+# 标准约定见 docs/微服务标准约定.md：
+#   业务口 8083 / 管理口 9083（业务+1000）
+#   独立 schema cms_content（一服务一 schema）
+#   内部调用必须带 HMAC 签名（cms.security.internal-signing）
+#   身份由网关注入（cms.security.mode=header）
+#   DDL 只用 Flyway
+# ============================================================
+server:
+  port: 8083
+  # 优雅停机：滚动重启不打断进行中的请求
+  shutdown: graceful
+
+spring:
+  application:
+    name: cms-content-service
+
+  # 本服务的认证由网关完成（签名 + header 身份），不需要 Boot 自动生成的内存用户
+  autoconfigure:
+    exclude:
+      - org.springframework.boot.autoconfigure.security.servlet.UserDetailsServiceAutoConfiguration
+
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+
+  # ── 数据源：独立 schema，专用账号（只 GRANT cms_content） ──
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: jdbc:mysql://${CONTENT_DB_HOST:localhost}:${CONTENT_DB_PORT:3306}/cms_content?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
+    username: ${CONTENT_DB_USER:cms_content}
+    password: ${CONTENT_DB_PASSWORD:}
+    hikari:
+      maximum-pool-size: 10
+      minimum-idle: 2
+      connection-timeout: 5000
+
+  # ── DDL 版本化（禁止手工执行建表语句） ──
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    baseline-on-migrate: true
+    baseline-version: 0
+    validate-on-migrate: true
+
+  # ── Redis：与其它服务共用实例（键前缀按服务隔离：content:） ──
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6479}
+      timeout: 3000ms
+
+  # 缓存层：key 统一加 content: 前缀。
+  # 为什么必须加：Redis 是多个服务共享的，主站也用 "articleDetail" 这类缓存名，
+  # 不加前缀会互相覆盖（迁移期间两套代码同时跑，最容易出现"读到别人的缓存"）。
+  cache:
+    type: redis
+    redis:
+      key-prefix: "content:"
+      enable-statistics: true
+
+  # ── RabbitMQ：outbox 投递 / 事件消费 ──
+  rabbitmq:
+    host: ${RABBITMQ_HOST:localhost}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RabbitMQ_Username:guest}
+    password: ${RabbitMQ_Password:guest}
+    # ⚠️ outbox relay 必须开 publisher confirm：
+    #    不开的话 exchange 不存在/无路由时 convertAndSend 不报错，事件会被静默丢弃，
+    #    outbox 却标记"已投递"（实测踩过，见 OutboxRelay 的类注释）
+    publisher-confirm-type: correlated
+    publisher-returns: true
+    template:
+      mandatory: true
+
+  # ── Elasticsearch：文章全文搜索（阶段 4.2 Step 3 迁入后启用） ──
+  elasticsearch:
+    uris: ${ES_URIS:http://localhost:9201}
+
+  # ── 服务发现 ──
+  cloud:
+    nacos:
+      discovery:
+        server-addr: ${NACOS_ADDR:localhost:8848}
+        # 与其它服务一致：本机多网卡，自动探测可能注册错 IP
+        ip: ${NACOS_IP:127.0.0.1}
+
+  # ── 链路追踪（与其它服务一致） ──
+  reactor:
+    context-propagation: auto
+
+# ── MyBatis-Plus ──
+mybatis-plus:
+  mapper-locations: classpath*:/mapper/**/*.xml
+  type-aliases-package: org.example.cmscontent
+  configuration:
+    map-underscore-to-camel-case: true
+  global-config:
+    db-config:
+      id-type: auto
+      logic-delete-field: deleted
+      logic-delete-value: 1
+      logic-not-delete-value: 0
+
+# ── 监控：独立端口 9083（业务口 + 1000） ──
+management:
+  server:
+    port: ${MANAGEMENT_PORT:9083}
+    address: ${MANAGEMENT_ADDRESS:0.0.0.0}
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+  endpoint:
+    health:
+      show-details: when_authorized
+  health:
+    elasticsearch:
+      # ── 与主站相同的原因（实测踩过，见主站 application-dev.yml 的同一段注释）──
+      # 本项目 ES 服务端是 7.17.28，而 Spring Boot 3.5 带的 ES Java 客户端是 8.x，
+      # 解析 cluster.health 响应时反序列化失败：
+      #   TransportException: status: 200, [es/cluster.health] Failed to decode response
+      #   Caused by: Missing required property 'HealthResponse.unassignedPrimaryShards'
+      # HTTP 200 说明 ES 本身正常，只是客户端版本不匹配。
+      # 默认 /actuator/health 只要一个组件 DOWN 就整体 503，会让探活把实例判死，
+      # 所以关掉这个不可靠的 indicator（ES 监控交给 Prometheus 侧）。
+      enabled: false
+  metrics:
+    tags:
+      application: cms-content-service
+
+  # 链路追踪
+  tracing:
+    sampling:
+      probability: 1.0
+  zipkin:
+    tracing:
+      endpoint: ${ZIPKIN_ENDPOINT:http://localhost:9411/api/v2/spans}
+
+# ── 服务安全（标准约定 §2） ──
+# ── Step 3D：内容搬迁期开关（默认全部关闭，3G 停主站后再打开）──
+#   为什么关：内容域消费者/定时任务若在搬迁期启用，会与主站同队列竞争消费
+#   （消息随机分给一个进程，cms_db / cms_content 各更新一半），定时任务还会两边各扫各库。
+# ── 阿里云 OSS（附件上传；密钥从环境变量注入，不写进仓库）──
+aliyun:
+  oss:
+    endpoint: oss-cn-hangzhou.aliyuncs.com
+    access-key-id: ${ALIYUN_OSS_ACCESS_KEY_ID}
+    access-key-secret: ${ALIYUN_OSS_ACCESS_KEY_SECRET}
+    bucket-name: bekish
+
+
+cms:
+  security:
+    # 身份由网关注入（本服务不解析 JWT）
+    mode: ${CMS_SECURITY_MODE:header}
+    # 内网调用签名校验：防绕过网关直连
+    internal-signing:
+      enabled: true
+      secret: ${INTERNAL_SIGNING_SECRET:}
+      clock-skew-seconds: 60
+      whitelist:
+        - /actuator/**
+        - /error
+
+  # ── outbox relay（共享模块 cms-common-outbox；配置前缀 cms.outbox）──
+  # 锁 key：lock:outbox-relay:cms-content-service（与主站 relay 互不干扰）
+  # Step 3D：内容搬迁期开关（默认关闭，3G 停主站后再打开）
+  #   为什么关：内容域消费者/定时任务若在搬迁期启用，会与主站同队列竞争消费
+  #   （消息随机分给一个进程，cms_db / cms_content 各更新一半），定时任务还会两边各扫各库。
+  content:
+    rabbit:
+      consumers-enabled: true    # 3G 后正式启用（迁移期临时 env 已退役）
+    scheduled-publish:
+      enabled: true              # 3G 后正式启用（迁移期临时 env 已退役）
+
+  outbox:
+    enabled: true
+    fixed-delay-ms: 2000
+    batch-size: 100
+    max-retry: 5
+    retry-backoff-seconds: 10
+
+# ── 日志关联（traceId / spanId） ──
+logging:
+  level:
+    org.example.cmscontent: INFO
+  pattern:
+    correlation: "[${spring.application.name:},%X{traceId:-},%X{spanId:-}] "

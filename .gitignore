@@ -1,0 +1,56 @@
+.env
+env/.env.prod
+*.log
+**/classpath.txt
+node_modules/
+target/
+dump.rdb
+.qoder/
+dist/
+*.class
+*.jar
+.idea/
+*.iml
+.vscode/
+.codegraph/
+
+# 数据库备份（含真实数据，不提交）
+backup/
+
+# 给 AI 会话看的私密交接笔记，不公开
+docs/HANDOFF.md
+
+# docs/ 是本地学习笔记与规划文档，不推送（只保留在本地）
+docs/
+
+# 简历生成脚本：个人工具，不属于本项目
+resume/
+__pycache__/
+
+# ===== 工具产物（不属于项目源码）=====
+.qoder/
+.reasonix/
+.codegraph/
+.dsh-office-*/
+.claude/settings.local.json
+.claude/scheduled_tasks.json
+
+# 外部审查报告（独立目录，本地保留，不发布到公开仓库）
+review-output-*/
+
+# 3G 切路由脚本的临时备份（运行时生成）
+tools/3g/*.bak
+
+# 3G 窗口运行日志
+logs/
+
+# E2E 临时文件
+tools/e2e/node_modules/
+tools/e2e/.auth.json
+tools/e2e/screenshots/
+
+# 4.3 切流备份
+tools/4c/*.bak
+
+# 4.4 切流备份
+tools/44/*.bak

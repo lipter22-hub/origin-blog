@@ -1,0 +1,21 @@
+# P0-B Nacos Config：admin 生产 namespace 可热更新业务配置
+#
+# 只放运行期可热更新的开关/阈值；数据库密码、JWT 密钥、内部签名密钥、
+# AI Key 等敏感配置继续由服务器 env/.env.prod 注入，不进 Nacos。
+#
+# 发布（在能访问 Nacos 的机器上执行）：
+#   .\tools\51\nacos-config-init.ps1 -Namespace prod -ConfigDir .\deploy\nacos\configs\prod
+#
+# 说明：
+#   · rate-limit.overrides 的 key 约定为 "<ControllerSimpleName>-<methodName>"；
+#     用 '-' 而不是 '#'（Binder 会丢弃 '#'）；未配置的接口回退 @RateLimit 注解。
+#   · resilience.*.enabled 可热切换；阈值在 CircuitBreaker 创建后不可变，改阈值需重启。
+cms:
+  rate-limit:
+    # 默认不覆盖；需要临时限流时在此加 override。
+    overrides: {}
+  resilience:
+    ai:
+      enabled: true
+    content-read:
+      enabled: true

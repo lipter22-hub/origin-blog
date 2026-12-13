@@ -1,0 +1,67 @@
+name: backend-ci
+
+# 说明：
+#   · build 任务：编译全部模块 + 运行 2 个 ArchUnit 架构测试（无需启动服务/数据库）
+#   · integration 任务：手动触发，对已部署环境跑 2 条冒烟链路
+#     （需要在仓库 Secrets 里配置 CMS_IT_BASE_URL，例如 https://your-env.example.com）
+#   · 当前主仓库在 Gitee；本文件在镜像到 GitHub 后生效（Gitee 需用 Gitee Go 或镜像流水线）
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: 编译 + 架构测试
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      - name: Compile all modules
+        working-directory: backend
+        run: mvn -B -DskipTests package
+
+      - name: ArchUnit boundaries (admin)
+        working-directory: backend
+        run: mvn -B -pl cms-admin -am -Dtest=ModuleBoundaryArchTest -Dsurefire.failIfNoSpecifiedTests=false test
+
+      - name: ArchUnit boundaries (content)
+        working-directory: backend
+        run: mvn -B -pl cms-content-service -am -Dtest=ContentServiceArchTest -Dsurefire.failIfNoSpecifiedTests=false test
+
+  integration:
+    name: 集成冒烟（需已部署环境）
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      - name: Run integration smoke
+        working-directory: backend
+        env:
+          CMS_IT_BASE_URL: ${{ secrets.CMS_IT_BASE_URL }}
+        run: |
+          if [ -z "$CMS_IT_BASE_URL" ]; then
+            echo "未配置 CMS_IT_BASE_URL，跳过集成冒烟"
+            exit 0
+          fi
+          mvn -B -pl cms-integration-tests -am test -Dcms.it.enabled=true -Dcms.it.baseUrl="$CMS_IT_BASE_URL"

@@ -1,0 +1,86 @@
+# ============================================================
+# Prometheus 抓取配置 —— 全容器（compose）版（阶段 5.5a）
+#
+# 与 monitor/prometheus.yml 的区别只在 target：
+#   宿主机版用 host.docker.internal:<映射到宿主机的管理端口>；
+#   全容器版直接用 compose 服务名 + 容器内管理端口。
+#
+# 使用方式（5.5b 的 compose override 挂载）：
+#   ./monitor/prometheus.compose.yml -> /etc/prometheus/prometheus.yml (ro)
+#
+# 服务名必须与 docker-compose.prod.yml 中一致：
+#   gateway / backend / content-service / interaction-service / user-service / ai-service
+# ============================================================
+
+global:
+  # 与宿主机版 prometheus.yml 对齐（2s），保证本地与全容器下监控采样口径一致。
+  # 全容器长期运行时如觉得存储压力大，再单独调回 5s。
+  scrape_interval: 2s
+  scrape_timeout: 2s
+  external_labels:
+    cluster: my-cms-compose
+
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]
+
+  # AI 能力服务：管理端口 9085
+  - job_name: my-cms-ai
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["ai-service:9085"]
+        labels:
+          application: my-cms
+          service: cms-ai-service
+          env: compose
+
+  # 网关：管理端口 9080
+  - job_name: my-cms-gateway
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["gateway:9080"]
+        labels:
+          application: my-cms
+          service: cms-gateway
+          env: compose
+
+  # 内容域：管理端口 9083
+  - job_name: my-cms-content
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["content-service:9083"]
+        labels:
+          application: my-cms
+          service: cms-content-service
+          env: compose
+
+  # 交互域：管理端口 9084
+  - job_name: my-cms-interaction
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["interaction-service:9084"]
+        labels:
+          application: my-cms
+          service: cms-interaction-service
+          env: compose
+
+  # 主站 BFF：容器内管理端口固定为 8082（application-docker.yml）
+  - job_name: my-cms-admin
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["backend:8082"]
+        labels:
+          application: my-cms
+          service: cms-admin
+          env: compose
+
+  # 用户域：管理端口 9086
+  - job_name: my-cms-user
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["user-service:9086"]
+        labels:
+          application: my-cms
+          service: cms-user-service
+          env: compose

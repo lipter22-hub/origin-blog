@@ -1,0 +1,148 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <!--
+        聚合父 pom（阶段 3.1）
+
+        为什么需要它：
+          原来整个后端是一个 module（cms-admin），所有代码在同一个 jar 里。
+          微服务拆分的第一步不是"拆服务"，而是"拆构建产物"——
+          否则 ai-service 没法只依赖"公共 DTO"，只能依赖整个 cms-admin（等于没拆）。
+
+        parent 仍然是 spring-boot-starter-parent：这样 spring-boot 的
+        dependencyManagement / pluginManagement 依旧通过父链继承下来，
+          cms-admin 里那 300 行 pom 不用动结构。
+
+        模块列表会随阶段推进增长：
+          cms-common-core     ← 本次新增（零 Spring 依赖）
+          cms-admin           ← 现有单体应用
+          cms-api-contracts   ← 阶段 3.5（Feign 接口 + DTO）
+          cms-gateway         ← 阶段 3.3
+          cms-bff             ← 阶段 3.7
+    -->
+    <parent>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-starter-parent</artifactId>
+        <version>3.5.16</version>
+        <relativePath/>
+    </parent>
+
+    <groupId>org.example</groupId>
+    <artifactId>cms-parent</artifactId>
+    <version>0.0.1-SNAPSHOT</version>
+    <packaging>pom</packaging>
+    <name>cms-parent</name>
+    <description>my-cms 聚合父 pom（微服务拆分阶段 3 起）</description>
+
+    <properties>
+        <java.version>21</java.version>
+
+        <!-- 子模块版本统一跟父 pom 走，避免各自写死 -->
+        <cms-common-core.version>${project.version}</cms-common-core.version>
+        <cms-common-redis.version>${project.version}</cms-common-redis.version>
+        <!-- 阶段 3.3 / D8：跨服务共用的 Web 安全横切件（防绕过网关 + header 身份还原） -->
+        <cms-common-web.version>${project.version}</cms-common-web.version>
+
+        <!-- 第三方依赖版本：统一在这里管，避免每个新模块各写一遍 -->
+        <mybatis-plus.version>3.5.12</mybatis-plus.version>
+        <jjwt.version>0.12.5</jjwt.version>
+        <lombok.version>1.18.46</lombok.version>
+        <spring-ai-alibaba.version>1.1.2.4-security-fix</spring-ai-alibaba.version>
+        <spring-ai.version>1.1.4</spring-ai.version>
+        <!-- 阶段 3.5：Spring Cloud 2025.0.0 是 Boot 3.5.x 的配对版本（openfeign 4.3.0）
+             ⚠️ 必须显式钉版本：本地/远端都可能有 2021.0.3（javax 时代），不钉会被解析到旧包 -->
+        <spring-cloud.version>2025.0.0</spring-cloud.version>
+        <!-- 阶段 3.2：Spring Cloud Alibaba（Nacos 服务发现）
+             2025.0.0.0 的父 pom 是 spring-cloud-dependencies-parent:4.3.0，
+             与我们钉的 Spring Cloud 2025.0.0 对齐；带出的 nacos-client 是 3.0.3
+             ⚠️ 服务端必须是 Nacos 3.x：2.x 服务端配 3.0.3 客户端读不到配置（SCA issue #4098） -->
+        <spring-cloud-alibaba.version>2025.0.0.0</spring-cloud-alibaba.version>
+        <swagger-annotations.version>2.2.47</swagger-annotations.version>
+        <milvus.version>2.4.5</milvus.version>
+        <fastjson2.version>2.0.62</fastjson2.version>
+
+    </properties>
+
+    <modules>
+        <module>cms-common-core</module>
+        <module>cms-common-redis</module>
+        <module>cms-common-outbox</module>
+        <module>cms-common-web</module>
+        <module>cms-gateway</module>
+        <module>cms-content-service</module>
+        <module>cms-interaction-service</module>
+        <module>cms-api-contracts</module>
+        <module>cms-ai-service</module>
+        <module>cms-admin</module>
+        <module>cms-user-service</module>
+        <module>cms-integration-tests</module>
+    </modules>
+
+    <dependencyManagement>
+        <dependencies>
+            <!-- 本项目的公共模块：子模块引用时不用写版本 -->
+            <dependency>
+                <groupId>org.example</groupId>
+                <artifactId>cms-common-core</artifactId>
+                <version>${cms-common-core.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.example</groupId>
+                <artifactId>cms-common-redis</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.example</groupId>
+                <artifactId>cms-common-outbox</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.example</groupId>
+                <artifactId>cms-common-web</artifactId>
+                <version>${cms-common-web.version}</version>
+            </dependency>
+            <!-- 网关与主站共用同一套 jjwt（版本统一钉在这里） -->
+            <dependency>
+                <groupId>io.jsonwebtoken</groupId>
+                <artifactId>jjwt-api</artifactId>
+                <version>${jjwt.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.jsonwebtoken</groupId>
+                <artifactId>jjwt-impl</artifactId>
+                <version>${jjwt.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.jsonwebtoken</groupId>
+                <artifactId>jjwt-jackson</artifactId>
+                <version>${jjwt.version}</version>
+            </dependency>
+            <!-- Spring Cloud BOM（阶段 3.5 用）：统一 openfeign / loadbalancer / gateway / nacos 版本
+                 钉 2025.0.0 是 Boot 3.5.x 的配对版本；不钉的话本地仓库里的 2021.0.3（javax 时代）可能被解析到 -->
+            <dependency>
+                <groupId>org.springframework.cloud</groupId>
+                <artifactId>spring-cloud-dependencies</artifactId>
+                <version>${spring-cloud.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+            <!-- Spring Cloud Alibaba BOM（阶段 3.2）：nacos discovery 的版本由它管。
+                 放在 spring-cloud BOM 之后：重叠依赖以 SCA 为准（两者父链同源 4.3.0，无冲突） -->
+            <dependency>
+                <groupId>com.alibaba.cloud</groupId>
+                <artifactId>spring-cloud-alibaba-dependencies</artifactId>
+                <version>${spring-cloud-alibaba.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+            <dependency>
+                <groupId>org.example</groupId>
+                <artifactId>cms-api-contracts</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
+
+</project>

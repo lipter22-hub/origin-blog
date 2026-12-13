@@ -1,0 +1,27 @@
+# ============================================================
+# Grafana 数据源自动配置
+#
+# 挂载到容器内的 /etc/grafana/provisioning/datasources/。
+# Grafana 启动时读这个目录，自动把 Prometheus 加成数据源，
+# 不需要进 UI 手点「Add data source」。
+#
+# 好处：Grafana 的数据卷删了重建（docker compose down -v）之后，
+# 数据源会自己回来，不用重新配一遍。
+# ============================================================
+
+apiVersion: 1
+
+datasources:
+  - name: Prometheus
+    # 固定 uid：让 dashboard JSON 能稳定引用这个数据源。
+    # 不写的话 Grafana 会自己生成随机 uid（如 PBFA97CFB590B2093），
+    # 换环境重建后 uid 变了，dashboard 里的引用就失效（面板显示 datasource not found）。
+    uid: prometheus
+    type: prometheus
+    # proxy = 由 Grafana 后端去请求 Prometheus，浏览器不需要能直连 9090
+    access: proxy
+    # 走 compose 的服务名 + 容器内标准端口（跟后端连 redis:6379 一个道理）
+    url: http://prometheus:9090
+    isDefault: true
+    # 允许在 UI 里临时改；想要"配置即代码、禁止手改"就设为 false
+    editable: true

@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.example.cmsuser.modules.menu.mapper.MenuMapper">
+
+    <!-- 通用结果映射（可选，用于关联字段与实体属性） -->
+    <resultMap id="BaseResultMap" type="org.example.cmsuser.modules.menu.entity.Menu">
+
+    </resultMap>
+
+    <select id="selectPermissionsByRoleId" resultType="java.lang.String">
+        SELECT m.permission
+        FROM cms_menu m
+                 INNER JOIN cms_role_menu rm ON m.id = rm.menu_id
+        WHERE rm.role_id = #{roleId}
+          AND m.type = 2
+          AND m.status = 1
+          AND m.deleted = 0
+    </select>
+    <select id="selectMenuTreeByRoleId" resultType="org.example.cmsuser.modules.menu.entity.Menu">
+        SELECT m.* FROM cms_menu m
+        INNER JOIN cms_role_menu rm ON m.id = rm.menu_id
+        WHERE rm.role_id = #{roleId} AND m.type IN (0, 1) AND m.status = 1 AND m.deleted = 0
+        ORDER BY m.sort
+    </select>
+
+
+</mapper>

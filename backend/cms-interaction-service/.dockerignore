@@ -1,0 +1,4 @@
+# 镜像只装 jar（宿主机打包，镜像不跑 Maven）
+*
+!target/
+!target/*.jar

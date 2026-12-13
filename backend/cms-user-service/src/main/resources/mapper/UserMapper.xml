@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.example.cmsuser.modules.user.mapper.UserMapper">
+
+    <!-- 通用结果映射（可选，用于关联字段与实体属性） -->
+    <resultMap id="BaseResultMap" type="org.example.cmsuser.modules.user.vo.UserVO">
+        <id column="id" property="id" />
+        <result column="username" property="username" />
+        <result column="password" property="password" />
+        <result column="nickname" property="nickname" />
+        <result column="email" property="email" />
+        <result column="role" property="role" />
+        <result column="avatar" property="avatar" />
+        <result column="status" property="status" />
+        <result column="create_time" property="createTime" />
+        <result column="update_time" property="updateTime" />
+        <result column="deleted" property="deleted" />
+        <result column="dept_name" property="deptName"/>
+        <result column="deptId" property="deptId"/>
+    </resultMap>
+    <select id="selectByUsername" resultType="org.example.cmsuser.modules.user.entity.User">
+        SELECT * FROM cms_user WHERE username = #{username} AND deleted = 0
+    </select>
+
+    <select id="selectUserVOPage" resultType="org.example.cmsuser.modules.user.vo.UserVO">
+        SELECT
+        u.id,
+        u.username,
+        u.nickname,
+        u.email,
+        u.phone,
+        u.role,
+        u.avatar,
+        u.status,
+        u.create_time,
+        u.update_time,
+        u.dept_id AS deptId,
+        d.name AS dept_name
+        FROM cms_user u
+        LEFT JOIN cms_dept d ON u.dept_id = d.id
+        ${ew.customSqlSegment}
+    </select>
+    <select id="selectUserIdsPage" resultType="java.lang.Long">
+        SELECT id FROM cms_user WHERE deleted = 0 ORDER BY id LIMIT #{offset}, #{pageSize}
+    </select>
+
+
+</mapper>

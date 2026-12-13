@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>org.example</groupId>
+        <artifactId>cms-parent</artifactId>
+        <version>0.0.1-SNAPSHOT</version>
+        <relativePath>../pom.xml</relativePath>
+    </parent>
+
+    <artifactId>cms-api-contracts</artifactId>
+    <name>cms-api-contracts</name>
+    <description>
+        跨服务契约：只放服务之间传递的 DTO（命令 / 结果）。
+        服务端与调用方都依赖它。
+    </description>
+
+    <!--
+        为什么这里【不放 Feign 接口】：
+        如果契约模块里放 @FeignClient 接口，服务端（ai-service）也会被迫依赖
+        spring-cloud-openfeign —— 它明明不需要调用别人，却被拖进一个客户端库。
+        所以这里只放"数据形状"，Feign 接口留在调用方（cms-admin 的 client 包）。
+        —— 这也是对执行计划 D1 的一处修订（原写"Feign 接口 + DTO 都放这里"）。
+
+        为什么这里【不放 entity】：
+        契约一旦引用 article 域的内部实体，article 改字段就会牵连所有服务。
+        所以只放"为跨服务传输而定制的命令/结果"。
+    -->
+    <dependencies>
+        <dependency>
+            <groupId>org.projectlombok</groupId>
+            <artifactId>lombok</artifactId>
+            <scope>provided</scope>
+        </dependency>
+    </dependencies>
+
+</project>

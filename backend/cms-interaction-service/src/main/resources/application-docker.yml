@@ -1,0 +1,34 @@
+# cms-interaction-service — Docker 环境覆盖（阶段 5.5a）
+#
+# 与 dev 的差异只在“容器内怎么找到依赖”：
+#   · Nacos / Redis / RabbitMQ 用 compose 服务名，不能再用 localhost
+#   · MySQL 仍留在宿主机，容器通过 host.docker.internal 回连
+#   · 数据源必须使用 4.6 创建的 cms_interaction_svc 专用账号，不能回退 root
+#   · Nacos discovery.ip 留空，让客户端自动探测容器 IP（127.0.0.1 在容器内无效）
+server:
+  address: 0.0.0.0
+
+spring:
+  cloud:
+    nacos:
+      discovery:
+        server-addr: ${NACOS_ADDR:cms-nacos:8848}
+        ip:
+  datasource:
+    url: jdbc:mysql://host.docker.internal:3306/cms_db?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
+    username: ${INTERACTION_DB_USERNAME}
+    password: ${INTERACTION_DB_PASSWORD}
+  data:
+    redis:
+      host: ${REDIS_HOST:redis}
+      port: ${REDIS_PORT:6379}
+  rabbitmq:
+    host: ${RABBITMQ_HOST:rabbitmq}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RabbitMQ_Username}
+    password: ${RabbitMQ_Password}
+
+# 管理端口沿用 base 的 9084；容器内监听所有网卡，供 Prometheus 抓取
+management:
+  server:
+    address: 0.0.0.0

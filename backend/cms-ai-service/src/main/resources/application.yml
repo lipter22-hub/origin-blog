@@ -1,0 +1,106 @@
+# AI 能力服务（阶段 3.4）
+#
+# 依赖刻意很窄：只有 Web + Redis + Milvus + 两家模型 API。
+# 没有 MySQL / MyBatis / RabbitMQ / Elasticsearch —— 所以 Milvus 挂了只影响本服务。
+server:
+  port: 8085
+  # Step 0.5：优雅停机（滚动重启不打断进行中的请求）
+  shutdown: graceful
+  # 开发期只监听本机：这些 /internal/** 接口没有鉴权，不该被同网段随意调用
+  # 容器里必须覆盖成 0.0.0.0（见 application-docker.yml），否则同网络的 backend 连不上
+  address: ${SERVER_ADDRESS:127.0.0.1}
+
+spring:
+  application:
+    name: cms-ai-service
+
+  # 阶段 3.2：注册到 Nacos（只注册，不发现）
+  cloud:
+    nacos:
+      discovery:
+        server-addr: ${NACOS_ADDR:localhost:8848}
+        # ⚠️ 必须和 server.address 一致：只监听 127.0.0.1 时，
+        #    如果 Nacos 自动探测到局域网 IP 并注册，主站会去连一个没在监听的地址
+        #    （表现为 Connection refused / 调用超时，且 Nacos 里显示实例健康）
+        ip: ${NACOS_IP:127.0.0.1}
+
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6479}
+      # 与主站同一个 Redis（任务表 / 锁 / rag:article:* 文本缓存都在这里）
+      timeout: 3000ms
+
+# ===== 两家模型服务分工，不是"二选一" =====
+#   对话   → DeepSeek（OpenAI 兼容协议；本项目用它替代 qwen 的对话能力）
+#   向量化 → 阿里百炼 DashScope（DeepSeek 不提供 embedding 接口，且现网集合是 1536 维）
+# 两者都做成可配置：换 provider 只改环境变量，不动代码。
+ai:
+  chat:
+    url: ${AI_CHAT_URL:https://api.deepseek.com/chat/completions}
+    api-key: ${DEEPSEEK_API_KEY:}
+    model: ${AI_CHAT_MODEL:deepseek-chat}
+    # 阶段 5.3：超时 + 主备降级链（两家都走 OpenAI 兼容协议）
+    connect-timeout: ${AI_CHAT_CONNECT_TIMEOUT:3000}
+    read-timeout: ${AI_CHAT_READ_TIMEOUT:15000}
+    fallback:
+      enabled: ${AI_CHAT_FALLBACK_ENABLED:true}
+      # DeepSeek 不可用时切阿里百炼 compatible-mode（key 与 embedding 共用 DASHSCOPE_API_KEY）
+      url: ${AI_CHAT_FALLBACK_URL:https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions}
+      api-key: ${DASHSCOPE_API_KEY:}
+      model: ${AI_CHAT_FALLBACK_MODEL:qwen-plus}
+  embedding:
+    url: ${AI_EMBEDDING_URL:https://dashscope.aliyuncs.com/api/v1/services/embeddings/text-embedding/text-embedding}
+    api-key: ${DASHSCOPE_API_KEY:}
+    # ⚠️ v1/v2 都是 1536 维，与现有 Milvus 集合一致；
+    #    v3 维度不同（且免费额度已用尽），换它必须重建 collection，不要随手改
+    model: ${AI_EMBEDDING_MODEL:text-embedding-v1}
+
+# Milvus：RagService 在 @PostConstruct 里建连接 + 检查 collection
+milvus:
+  host: ${MILVUS_HOST:localhost}
+  port: ${MILVUS_PORT:19530}
+
+logging:
+  level:
+    org.example.cmsai: INFO
+  # 日志里带 traceId / spanId：跨服务排障时用同一个 id 把日志串起来
+  pattern:
+    correlation: "[${spring.application.name:},%X{traceId:-},%X{spanId:-}] "
+# 阶段 3.9：监控（独立端口 9085 = 业务端口 8085 + 1000，与主站 8081/8082 同一规则）
+# 为什么要独立端口：Prometheus 是机器，没有 JWT / 账号，不能把它塞进业务口。
+# ⚠️ 这里绑 0.0.0.0 是为了让【容器里的】Prometheus 能抓（容器连不到宿主的 127.0.0.1）：
+#    Prometheus 的 target 写 host.docker.internal:9085 即可。
+#    生产环境应改成 127.0.0.1 + 同机 Prometheus，或用网络策略限制（主站 8082 同理）。
+management:
+  server:
+    port: ${MANAGEMENT_PORT:9085}
+    address: ${MANAGEMENT_ADDRESS:0.0.0.0}
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+  endpoint:
+    health:
+      show-details: when_authorized
+  metrics:
+    tags:
+      # 多实例时用来区分（Grafana 的 $instance 变量靠它）
+      application: cms-ai-service
+
+  # ── 阶段 4.5（提前）：链路追踪 ──────────────────────────────────────
+  # 采样率 1.0 = 全采（开发期要看全链路，生产可降到 0.1）
+  tracing:
+    sampling:
+      probability: 1.0
+  # 上报到 Zipkin（容器 cms-zipkin:9411；本机 java 进程连 localhost）
+  zipkin:
+    tracing:
+      endpoint: ${ZIPKIN_ENDPOINT:http://localhost:9411/api/v2/spans}
+
+# ===== Step 0.5：内部调用签名校验（主站 Feign 签，本服务验）=====
+cms:
+  security:
+    internal-signing:
+      enabled: true
+      secret: ${INTERNAL_SIGNING_SECRET:}

@@ -1,0 +1,27 @@
+# Gitee Go：main 分支推送时执行后端质量门禁
+# 注意：Gitee Go 需要先在仓库服务页“开启流水线”，仅提交本文件不会自动运行。
+# YAML 层级注意：stages 列表项内的 name/displayName/steps 必须与 stage 同级缩进，
+# 不能再缩进到 stage 下面，否则 Gitee Go 报 stages[0] 的 steps 配置缺失。
+version: '1.0'
+name: backend-quality-gate
+displayName: 后端质量门禁（main）
+stages:
+  - stage:
+    name: test
+    displayName: 编译与单元测试
+    strategy: naturally
+    trigger: auto
+    steps:
+      - step: build@maven
+        name: backend_test
+        displayName: JDK21 + Maven3.9 全量测试
+        # 插件最高只提供 JDK17；tools/ci/gitee-backend.sh 会下载 JDK21/Maven3.9 后再构建
+        jdkVersion: 17
+        mavenVersion: 3.6.3
+        commands:
+          - bash tools/ci/gitee-backend.sh
+triggers:
+  push:
+    branches:
+      precise:
+        - main

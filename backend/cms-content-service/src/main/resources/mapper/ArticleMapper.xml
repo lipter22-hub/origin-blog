@@ -1,0 +1,360 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.example.cmscontent.modules.article.mapper.ArticleMapper">
+
+
+    <!-- 通用结果映射（可选，用于关联字段与实体属性） -->
+
+
+    <select id="selectArticleVOPage" resultType="org.example.cmscontent.modules.article.vo.ArticleVO">
+        SELECT
+        a.id,
+        a.title,
+        a.summary,
+        a.cover,
+        a.category_id AS categoryId,
+        c.name AS categoryName,
+        a.author_id AS authorId,
+        a.author_name AS authorName,
+        a.views,
+        a.likes,
+        a.favorites,
+        a.is_top AS isTop,
+        a.status,
+        a.publish_time AS publishTime,
+        a.create_time AS createTime,
+        a.update_time AS updateTime
+        FROM cms_article a
+        LEFT JOIN cms_category c ON a.category_id = c.id
+        <where>
+            a.deleted = 0
+            <if test="param.title != null and param.title != ''">
+                AND a.title LIKE CONCAT('%', #{param.title}, '%')
+            </if>
+            <if test="param.categoryId != null">
+                AND a.category_id = #{param.categoryId}
+            </if>
+            <if test="param.status != null">
+                AND a.status = #{param.status}
+            </if>
+            <if test="param.authorName != null and param.authorName != ''">
+                AND a.author_name LIKE CONCAT('%', #{param.authorName}, '%')
+            </if>
+            <if test="param.startTime != null">
+                <![CDATA[ AND a.publish_time >= #{param.startTime} ]]>
+            </if>
+            <if test="param.endTime != null">
+                <![CDATA[ AND a.publish_time <= #{param.endTime} ]]>
+            </if>
+        </where>
+        ORDER BY a.is_top DESC, a.publish_time DESC, a.create_time DESC
+    </select>
+    <select id="selectArticleDetail" resultType="org.example.cmscontent.modules.article.vo.ArticleVO">
+        SELECT
+            a.id,
+            a.title,
+            a.summary,
+            a.cover,
+            a.content,
+            a.category_id AS categoryId,
+            c.name AS categoryName,
+            a.author_id AS authorId,
+            a.author_name AS authorName,
+            a.views,
+            a.likes,
+            a.favorites,
+            a.is_top AS isTop,
+            a.status,
+            a.publish_time AS publishTime,
+            a.create_time AS createTime,
+            a.update_time AS updateTime
+        FROM cms_article a
+                 LEFT JOIN cms_category c ON a.category_id = c.id
+        WHERE a.id = #{id}
+    </select>
+
+    <update id="incrementViews">
+        UPDATE cms_article SET views = views + 1 WHERE id = #{id}
+    </update>
+
+    <select id="countByCategoryId" resultType="java.lang.Integer">
+        SELECT COUNT(1) FROM cms_article WHERE category_id = #{categoryId} AND status = 1
+    </select>
+
+    <select id="selectMyArticles" resultType="org.example.cmscontent.modules.article.vo.ArticleVO">
+        SELECT
+        a.id,
+        a.title,
+        a.summary,
+        a.cover,
+        a.category_id AS categoryId,
+        c.name AS categoryName,
+        a.author_id AS authorId,
+        a.author_name AS authorName,
+        a.views,
+        a.likes,
+        a.favorites,
+        a.is_top AS isTop,
+        a.user_top AS userTop,          <!-- 新增个人置顶字段 -->
+        a.status,
+        a.publish_time AS publishTime,
+        a.create_time AS createTime,
+        a.update_time AS updateTime
+        FROM cms_article a
+        LEFT JOIN cms_category c ON a.category_id = c.id
+        WHERE a.author_id = #{userId}
+        AND a.deleted = 0
+        <if test="param.title != null and param.title != ''">
+            AND a.title LIKE CONCAT('%', #{param.title}, '%')
+        </if>
+        <if test="param.status != null">
+            AND a.status = #{param.status}
+        </if>
+        ORDER BY a.user_top DESC, a.create_time DESC   <!-- 置顶优先，再按时间倒序 -->
+    </select>
+
+    <!-- 用户端分页查询已发布文章（仅 status=1），支持推荐/最新/热门三种排序 -->
+    <select id="selectPublicArticles" resultType="org.example.cmscontent.modules.article.vo.PublicArticleVO">
+        SELECT
+            a.id,
+            a.title,
+            a.summary,
+            a.cover,
+            a.category_id AS categoryId,
+            c.name AS categoryName,
+            a.author_id AS authorId,
+            a.author_name AS authorName,
+            a.author_avatar AS authorAvatar,
+            a.views,
+            a.likes,
+            a.favorites,
+            a.is_top AS isTop,
+            a.publish_time AS publishTime,
+            a.create_time AS createTime,
+            a.update_time AS updateTime,
+             a.comment_count AS commentCount
+        FROM cms_article a
+        LEFT JOIN cms_category c ON a.category_id = c.id
+        <where>
+            a.deleted = 0
+            AND a.status = 1
+            <if test="param.keyword != null and param.keyword != ''">
+                AND (a.title LIKE CONCAT('%', #{param.keyword}, '%')
+                     OR a.summary LIKE CONCAT('%', #{param.keyword}, '%'))
+            </if>
+            <if test="param.categoryId != null">
+                AND a.category_id = #{param.categoryId}
+            </if>
+            <!-- 作者集合过滤（由 API/BFF 层翻译"关注 Tab"后传入；内容域不认识"关注"概念）
+                 空集合显式返回空结果，避免 IN () 语法错误 -->
+            <if test="authorIds != null">
+                <choose>
+                    <when test="authorIds.isEmpty()">
+                        AND 1 = 0
+                    </when>
+                    <otherwise>
+                        AND a.author_id IN
+                        <foreach collection="authorIds" item="aid" open="(" separator="," close=")">
+                            #{aid}
+                        </foreach>
+                    </otherwise>
+                </choose>
+            </if>
+        </where>
+        <choose>
+            <when test="param.orderBy == 'latest'">
+                ORDER BY a.publish_time DESC
+            </when>
+            <when test="param.orderBy == 'hot'">
+                ORDER BY a.views DESC
+            </when>
+            <otherwise>
+                <!-- 推荐：置顶优先，再按发布时间倒序 -->
+                ORDER BY a.is_top DESC, a.publish_time DESC
+            </otherwise>
+        </choose>
+    </select>
+
+    <!-- 热门文章 Top10（按阅读量降序，仅已发布） -->
+    <select id="selectHotArticles" resultType="org.example.cmscontent.modules.article.vo.PublicArticleVO">
+        SELECT
+            a.id,
+            a.title,
+            a.summary,
+            a.cover,
+            a.category_id AS categoryId,
+            c.name AS categoryName,
+            a.author_id AS authorId,
+            a.author_name AS authorName,
+            a.author_avatar AS authorAvatar,
+            a.views,
+            a.likes,
+            a.favorites,
+            a.is_top AS isTop,
+            a.publish_time AS publishTime,
+            a.create_time AS createTime,
+            a.update_time AS updateTime,
+            a.comment_count AS commentCount
+        FROM cms_article a
+        LEFT JOIN cms_category c ON a.category_id = c.id
+        WHERE a.deleted = 0 AND a.status = 1
+        ORDER BY a.views DESC
+        LIMIT 10
+    </select>
+
+    <!-- 活跃作者 Top10（按已发布文章数降序）
+         作者昵称/头像直接取文章上的快照列（max 取任一条即可），不 JOIN cms_user：
+         内容域不允许跨域 SQL（标准约定 §5），拆分后才能独立部署。 -->
+    <select id="selectTopAuthors" resultType="org.example.cmscontent.modules.article.vo.TopAuthorVO">
+        SELECT
+            a.author_id AS id,
+            MAX(a.author_name) AS nickname,
+            MAX(a.author_avatar) AS avatar,
+            COUNT(a.id) AS articleCount
+        FROM cms_article a
+        WHERE a.status = 1 AND a.deleted = 0 AND a.author_id IS NOT NULL
+        GROUP BY a.author_id
+        ORDER BY articleCount DESC
+        LIMIT 10
+    </select>
+
+    <!-- 用户端文章详情（含作者头像，仅已发布） -->
+    <select id="selectPublicArticleDetail" resultType="org.example.cmscontent.modules.article.vo.PublicArticleVO">
+        SELECT
+            a.id,
+            a.title,
+            a.summary,
+            a.content,
+            a.cover,
+            a.category_id AS categoryId,
+            c.name AS categoryName,
+            a.author_id AS authorId,
+            a.author_name AS authorName,
+            a.author_avatar AS authorAvatar,
+            a.views,
+            a.likes,
+            a.favorites,
+            a.is_top AS isTop,
+            a.publish_time AS publishTime,
+            a.create_time AS createTime,
+            a.update_time AS updateTime,
+            a.comment_count AS commentCount
+        FROM cms_article a
+        LEFT JOIN cms_category c ON a.category_id = c.id
+        WHERE a.id = #{id} AND a.status = 1 AND a.deleted = 0
+    </select>
+    <!-- 按作者ID分页查询已发布文章（个人中心/用户主页用） -->
+    <select id="selectPublicArticlesByAuthor" resultType="org.example.cmscontent.modules.article.vo.PublicArticleVO">
+        SELECT
+            a.id, a.title, a.summary, a.cover,
+            a.category_id AS categoryId, c.name AS categoryName,
+            a.author_id AS authorId, a.author_name AS authorName, a.author_avatar AS authorAvatar,
+            a.views, a.likes, a.favorites, a.is_top AS isTop,
+            a.publish_time AS publishTime, a.create_time AS createTime, a.update_time AS updateTime,
+            a.comment_count AS commentCount
+        FROM cms_article a
+        LEFT JOIN cms_category c ON a.category_id = c.id
+        WHERE a.deleted = 0 AND a.status = 1 AND a.author_id = #{authorId}
+        ORDER BY a.publish_time DESC
+    </select>
+
+    <!-- 分页查询用户收藏的文章 -->
+    <select id="selectFavoriteArticles" resultType="org.example.cmscontent.modules.article.vo.PublicArticleVO">
+        SELECT
+            a.id, a.title, a.summary, a.cover,
+            a.category_id AS categoryId, c.name AS categoryName,
+            a.author_id AS authorId, a.author_name AS authorName, a.author_avatar AS authorAvatar,
+            a.views, a.likes, a.favorites, a.is_top AS isTop,
+            a.publish_time AS publishTime, a.create_time AS createTime, a.update_time AS updateTime,
+            a.comment_count AS commentCount
+        FROM cms_article a
+        INNER JOIN cms_article_favorite fav ON fav.article_id = a.id AND fav.user_id = #{userId}
+        LEFT JOIN cms_category c ON a.category_id = c.id
+        WHERE a.deleted = 0 AND a.status = 1
+        ORDER BY fav.create_time DESC
+    </select>
+
+    <!-- 查询用户的草稿列表（status=0） -->
+    <select id="selectDraftsByAuthor" resultType="org.example.cmscontent.modules.article.vo.PublicArticleVO">
+        SELECT a.id, a.title, a.summary, a.status, a.publish_time AS publishTime, a.create_time AS createTime
+        FROM cms_article a
+        WHERE a.deleted = 0 AND a.status = 0 AND a.author_id = #{authorId}
+        ORDER BY a.update_time DESC
+    </select>
+
+    <!-- 按标签筛选已发布文章 -->
+    <select id="selectByTag" resultType="org.example.cmscontent.modules.article.vo.PublicArticleVO">
+        SELECT
+            a.id, a.title, a.summary, a.cover,
+            a.category_id AS categoryId, c.name AS categoryName,
+            a.author_id AS authorId, a.author_name AS authorName, a.author_avatar AS authorAvatar,
+            a.views, a.likes, a.favorites, a.is_top AS isTop,
+            a.publish_time AS publishTime, a.create_time AS createTime, a.update_time AS updateTime,
+            a.comment_count AS commentCount
+        FROM cms_article a
+        INNER JOIN cms_article_tag at ON a.id = at.article_id AND at.tag_id = #{tagId}
+        LEFT JOIN cms_category c ON a.category_id = c.id
+        WHERE a.deleted = 0 AND a.status = 1
+        ORDER BY a.publish_time DESC
+    </select>
+
+
+    <!-- ==================== 仪表盘/统计页聚合读（Step 2b-4） ==================== -->
+
+    <!-- 全站文章总数（含草稿/下架，只排除逻辑删除） -->
+    <select id="countAllForDashboard" resultType="java.lang.Long">
+        SELECT COUNT(*) FROM cms_article WHERE deleted = 0
+    </select>
+
+    <!-- 全站近 7 天每天新建文章数 -->
+    <select id="selectLast7DaysCreatedTrend" resultType="java.util.Map">
+        SELECT DATE(create_time) as date, COUNT(*) as count
+        FROM cms_article
+        WHERE deleted = 0 AND create_time >= DATE_SUB(CURDATE(), INTERVAL 6 DAY)
+        GROUP BY DATE(create_time)
+        ORDER BY date
+    </select>
+
+    <!-- 某作者近 7 天每天新建文章数 -->
+    <select id="selectLast7DaysCreatedTrendByAuthor" resultType="java.util.Map">
+        SELECT DATE(create_time) as date, COUNT(*) as count
+        FROM cms_article
+        WHERE deleted = 0 AND author_id = #{authorId}
+          AND create_time >= DATE_SUB(CURDATE(), INTERVAL 6 DAY)
+        GROUP BY DATE(create_time)
+        ORDER BY date
+    </select>
+
+    <!-- 某作者本月新建文章数 -->
+    <select id="countMonthlyByAuthor" resultType="java.lang.Long">
+        SELECT COUNT(*) FROM cms_article
+        WHERE deleted = 0 AND author_id = #{authorId}
+          AND YEAR(create_time) = YEAR(CURDATE()) AND MONTH(create_time) = MONTH(CURDATE())
+    </select>
+
+    <!-- 某作者文章总阅读量 -->
+    <select id="sumViewsByAuthor" resultType="java.lang.Long">
+        SELECT COALESCE(SUM(views), 0) FROM cms_article
+        WHERE deleted = 0 AND author_id = #{authorId}
+    </select>
+
+    <!-- 某作者文章分类分布（cms_category 与文章同属内容域，允许 JOIN） -->
+    <select id="selectCategoryDistributionByAuthor" resultType="java.util.Map">
+        SELECT c.name, COUNT(a.id) as value
+        FROM cms_article a
+        LEFT JOIN cms_category c ON a.category_id = c.id
+        WHERE a.deleted = 0 AND a.author_id = #{authorId}
+        GROUP BY c.id
+    </select>
+
+    <!-- 某作者阅读量 Top10（作者名直接取文章快照列，不 JOIN cms_user） -->
+    <select id="selectTopArticlesByAuthor" resultType="java.util.Map">
+        SELECT a.id, a.title, a.views, c.name as categoryName, a.author_name as authorName
+        FROM cms_article a
+        LEFT JOIN cms_category c ON a.category_id = c.id
+        WHERE a.deleted = 0 AND a.author_id = #{authorId}
+        ORDER BY a.views DESC
+        LIMIT 10
+    </select>
+
+</mapper>

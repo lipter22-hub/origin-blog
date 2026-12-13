@@ -1,0 +1,14 @@
+# 网关 —— Docker 环境覆盖（阶段 3.3）
+#
+# 为什么需要单独一份：
+#   基础配置为了开发方便把 discovery.ip 钉成 127.0.0.1（本机有多块虚拟网卡，
+#   自动探测会选到 VMware/WSL 的地址）。容器里 127.0.0.1 是容器自己，
+#   网关一旦注册成 127.0.0.1，别的容器（甚至 nginx）就连不上它。
+#   所以容器内让 Nacos 客户端自动探测容器 IP。
+spring:
+  cloud:
+    nacos:
+      discovery:
+        server-addr: ${NACOS_ADDR:cms-nacos:8848}
+        # 留空 = 自动探测容器 IP
+        ip:

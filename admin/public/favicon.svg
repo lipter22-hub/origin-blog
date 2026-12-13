@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <!-- 管理端蓝背景 -->
+  <circle cx="16" cy="16" r="15" fill="#409eff"/>
+  <!-- 白色管理标记：齿轮/设置图标抽象 -->
+  <circle cx="16" cy="16" r="7" fill="none" stroke="#fff" stroke-width="2" opacity="0.9"/>
+  <rect x="13" y="13" width="6" height="6" rx="1" fill="#fff" opacity="0.9"/>
+</svg>

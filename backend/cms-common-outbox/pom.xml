@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>org.example</groupId>
+        <artifactId>cms-parent</artifactId>
+        <version>0.0.1-SNAPSHOT</version>
+        <relativePath>../pom.xml</relativePath>
+    </parent>
+
+    <artifactId>cms-common-outbox</artifactId>
+    <name>cms-common-outbox</name>
+    <description>
+        事务性发件箱（outbox）公共模块（阶段 4.2 Step 2b-0）
+        · 业务事务内写 outbox 表（与业务同库同事务），relay 定时投递到 RabbitMQ
+        · 依赖 publisher confirm + mandatory，避免"发出去但没人收到"被误标成功
+        · 供主站（cms-admin）与各微服务共用；每个服务用自己的 schema 里的 outbox 表
+        · 自动装配：引入依赖即生效，配置前缀 cms.outbox
+    </description>
+
+    <dependencies>
+        <!-- 分布式锁：多实例下同一时刻只有一个 relay 在跑 -->
+        <dependency>
+            <groupId>org.example</groupId>
+            <artifactId>cms-common-redis</artifactId>
+        </dependency>
+
+        <!-- JdbcTemplate：直接写 outbox 表（不引入 MyBatis，保持模块轻量） -->
+        <dependency>
+            <groupId>org.springframework</groupId>
+            <artifactId>spring-jdbc</artifactId>
+        </dependency>
+        <!-- RabbitTemplate / CorrelationData / ConnectionFactory -->
+        <dependency>
+            <groupId>org.springframework.amqp</groupId>
+            <artifactId>spring-rabbit</artifactId>
+        </dependency>
+        <!-- @AutoConfiguration / @ConditionalOnProperty / @EnableConfigurationProperties -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-autoconfigure</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.slf4j</groupId>
+            <artifactId>slf4j-api</artifactId>
+        </dependency>
+        <!-- 可选：使用方有 micrometer（actuator）时上报投递指标；没有则跳过 -->
+        <dependency>
+            <groupId>io.micrometer</groupId>
+            <artifactId>micrometer-core</artifactId>
+            <optional>true</optional>
+        </dependency>
+
+        <dependency>
+            <groupId>org.projectlombok</groupId>
+            <artifactId>lombok</artifactId>
+            <scope>provided</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+</project>

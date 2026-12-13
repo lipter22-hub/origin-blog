@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>org.example</groupId>
+        <artifactId>cms-parent</artifactId>
+        <version>0.0.1-SNAPSHOT</version>
+        <relativePath>../pom.xml</relativePath>
+    </parent>
+
+    <artifactId>cms-common-web</artifactId>
+    <name>cms-common-web</name>
+    <description>
+        跨服务共用的 Web 安全横切件（阶段 3.3 / D8）：
+        InternalTokenFilter（防绕过网关）+ HeaderUserPrincipalFactory（从网关下发的 header 还原登录身份）+ UserPrincipal。
+        为什么单独一个模块：这两段逻辑"抄 5 份 = 5 个洞"——新服务忘了写就等于对外开放，
+        所以必须共用一份，而不是靠"记得写"。
+    </description>
+
+    <!--
+        准入标准（和 core / redis 一样要克制）：
+          · 只放"每个服务都必须有、且语义必须一致"的 Web 安全横切件
+          · 不许放 SecurityConfig（每个服务的授权规则不同，必须留在各自服务里）
+          · 不许依赖 JDBC / Redis / MyBatis / 任何业务模块（不许出现 org.example.cmsadmin.*）
+    -->
+    <dependencies>
+        <!-- Result / 错误码（可选，本模块暂未直接使用，但保持与 core 的语义一致） -->
+        <dependency>
+            <groupId>org.example</groupId>
+            <artifactId>cms-common-core</artifactId>
+        </dependency>
+
+        <!-- OncePerRequestFilter / AntPathMatcher -->
+        <dependency>
+            <groupId>org.springframework</groupId>
+            <artifactId>spring-web</artifactId>
+        </dependency>
+
+        <!-- HttpServletRequest / FilterChain（由容器提供，不打进 jar） -->
+        <dependency>
+            <groupId>jakarta.servlet</groupId>
+            <artifactId>jakarta.servlet-api</artifactId>
+            <scope>provided</scope>
+        </dependency>
+
+        <!-- UserDetails / SimpleGrantedAuthority -->
+        <dependency>
+            <groupId>org.springframework.security</groupId>
+            <artifactId>spring-security-core</artifactId>
+        </dependency>
+        <!-- OncePerRequestFilter 已在 spring-web；WebAuthenticationDetailsSource 在 security-web -->
+        <dependency>
+            <groupId>org.springframework.security</groupId>
+            <artifactId>spring-security-web</artifactId>
+        </dependency>
+
+        <!-- @Slf4j 需要 slf4j-api（版本由 Spring Boot BOM 管） -->
+        <dependency>
+            <groupId>org.slf4j</groupId>
+            <artifactId>slf4j-api</artifactId>
+        </dependency>
+        <!-- @AutoConfiguration / @ConditionalOnProperty / FilterRegistrationBean
+             （阶段 3.3：把"防绕过 + 身份还原"做成自动装配，服务不用记得手写） -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-autoconfigure</artifactId>
+        </dependency>
+        <!-- 可选：使用方引入 openfeign 时，本模块自动装配 Feign 签名拦截器 -->
+        <dependency>
+            <groupId>io.github.openfeign</groupId>
+            <artifactId>feign-core</artifactId>
+            <optional>true</optional>
+        </dependency>
+
+        <dependency>
+            <groupId>org.projectlombok</groupId>
+            <artifactId>lombok</artifactId>
+            <scope>provided</scope>
+        </dependency>
+
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- MockHttpServletRequest / MockHttpServletResponse -->
+        <dependency>
+            <groupId>org.springframework</groupId>
+            <artifactId>spring-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+</project>

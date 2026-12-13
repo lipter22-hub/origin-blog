@@ -1,0 +1,151 @@
+# ============================================================
+# cms-interaction-service 主配置（阶段 4.3-0 骨架）
+#
+# 标准约定：docs/微服务标准约定.md
+#   业务口 8084 / 管理口 9084（业务口 + 1000）
+#   过渡期共用 cms_db（独立 outbox 表 outbox_interaction），4.6 再做存储隔离
+#   内部调用必须带 HMAC 签名（cms.security.internal-signing）
+#   身份由网关注入（cms.security.mode=header）
+# ============================================================
+server:
+  port: 8084
+  shutdown: graceful
+
+spring:
+  application:
+    name: cms-interaction-service
+
+  # 本服务的认证由网关完成（签名 + header 身份），不需要 Boot 自动生成的内存用户
+  autoconfigure:
+    exclude:
+      - org.springframework.boot.autoconfigure.security.servlet.UserDetailsServiceAutoConfiguration
+
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+
+  # ── 数据源：过渡期共用 cms_db（4.6 切独立 schema）──
+  # 账号：沿用 root（过渡期），4.6 起改为专用账号 + 表级授权
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: jdbc:mysql://${INTERACTION_DB_HOST:localhost}:${INTERACTION_DB_PORT:3306}/${INTERACTION_DB_NAME:cms_db}?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
+    username: ${INTERACTION_DB_USERNAME:}
+    password: ${INTERACTION_DB_PASSWORD:}
+    hikari:
+      maximum-pool-size: 10
+      minimum-idle: 2
+      connection-timeout: 5000
+
+  # 骨架阶段不接 Flyway（cms_db 由主站/手工维护；4.6 拆库时再加 migration）
+  flyway:
+    enabled: false
+
+  # ── Redis：与其它服务共用实例（key 前缀按服务隔离：interaction:）──
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6479}
+      timeout: 3000ms
+
+  # ── RabbitMQ：outbox 投递 / 事件消费 ──
+  rabbitmq:
+    host: ${RABBITMQ_HOST:localhost}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RabbitMQ_Username:guest}
+    password: ${RabbitMQ_Password:guest}
+    # 同其它服务：outbox relay 依赖 publisher confirm/returns 判断真的投递成功
+    publisher-confirm-type: correlated
+    publisher-returns: true
+    template:
+      mandatory: true
+
+  # ── 邮件：QQ SMTP（通知邮件，密钥来自 .env）──
+  mail:
+    host: ${MAIL_HOST:smtp.qq.com}
+    port: ${MAIL_PORT:587}
+    username: ${Mail_send_Username:}
+    password: ${Mail_send_Password:}
+    properties:
+      mail:
+        smtp:
+          auth: true
+          starttls:
+            enable: true
+
+  # ── 服务发现 ──
+  cloud:
+    nacos:
+      discovery:
+        server-addr: ${NACOS_ADDR:localhost:8848}
+        ip: ${NACOS_IP:127.0.0.1}
+
+  reactor:
+    context-propagation: auto
+
+# ── MyBatis-Plus ──
+mybatis-plus:
+  mapper-locations: classpath*:/mapper/**/*.xml
+  type-aliases-package: org.example.cmsinteraction
+  configuration:
+    map-underscore-to-camel-case: true
+  global-config:
+    db-config:
+      id-type: auto
+      logic-delete-field: deleted
+      logic-delete-value: 1
+      logic-not-delete-value: 0
+
+# ── 监控：独立端口 9087（业务口 + 1000）──
+management:
+  server:
+    port: ${MANAGEMENT_PORT:9084}
+    address: ${MANAGEMENT_ADDRESS:0.0.0.0}
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+  endpoint:
+    health:
+      show-details: when_authorized
+  metrics:
+    tags:
+      application: cms-interaction-service
+  tracing:
+    sampling:
+      probability: 1.0
+  zipkin:
+    tracing:
+      endpoint: ${ZIPKIN_ENDPOINT:http://localhost:9411/api/v2/spans}
+
+# ── 服务安全（标准约定 §2）──
+cms:
+  security:
+    mode: ${CMS_SECURITY_MODE:header}
+    internal-signing:
+      enabled: true
+      secret: ${INTERNAL_SIGNING_SECRET:}
+      clock-skew-seconds: 60
+      whitelist:
+        - /actuator/**
+        - /error
+
+  # ── outbox relay（共享模块 cms-common-outbox）──
+  # 过渡期使用独立表，避免与主站 cms_db.outbox 双 relay
+  # 锁 key 自动带应用名：lock:outbox-relay:cms-interaction-service
+  outbox:
+    enabled: true           # 4.3-A 已建 outbox_interaction 表
+    table-name: outbox_interaction
+    fixed-delay-ms: 2000
+    batch-size: 100
+    max-retry: 5
+    retry-backoff-seconds: 10
+
+  # ── 交互域消费者开关（4.3-C 切流时打开）──
+  interaction:
+    consumers-enabled: true 
+
+# ── 日志关联（traceId / spanId）──
+logging:
+  level:
+    org.example.cmsinteraction: INFO
+  pattern:
+    correlation: "[${spring.application.name:},%X{traceId:-},%X{spanId:-}] "

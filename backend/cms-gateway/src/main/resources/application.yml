@@ -1,0 +1,160 @@
+# ============================================================
+# 网关配置（阶段 3.3 / D2，阶段 4.5 补链路追踪）
+#
+# 定位：唯一入口 :8080，只做三件事 —— 路由 / JWT 校验 / 身份 header 注入。
+# 不承载任何业务逻辑，也不连数据库。
+#
+# ⚠️ Spring Cloud 2025.0.0 起：
+#   · starter 改名 spring-cloud-starter-gateway-server-webflux（旧 starter 已弃用）
+#   · 配置前缀改为 spring.cloud.gateway.server.webflux.*（旧前缀会打弃用警告）
+#   · body 上限改为 spring.http.codecs.max-in-memory-size
+# ============================================================
+server:
+  port: 8080
+  # 优雅停机：滚动发布时先摘流量再退出，不打断进行中的请求
+  shutdown: graceful
+
+spring:
+  application:
+    name: cms-gateway
+
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+
+  # 阶段 4.5：让 WebFlux 的 Reactor Context 自动传播
+  # 默认 limited 时，响应式线程池里 MDC 是空的（实测网关日志 [cms-gateway,,]）
+  reactor:
+    context-propagation: auto
+
+  # ⚠️ 关键：默认 256KB，上传图片/大 JSON 会直接 DataBufferLimitException
+  #    后端 multipart 默认单文件 1MB，这里留足余量
+  http:
+    codecs:
+      max-in-memory-size: 10MB
+
+  cloud:
+    nacos:
+      discovery:
+        server-addr: ${NACOS_ADDR:localhost:8848}
+        # 与主站一致：本机有多块虚拟网卡，自动探测可能注册错 IP
+        ip: ${NACOS_IP:127.0.0.1}
+
+    gateway:
+      server:
+        webflux:
+          # ---- 路由：按后端【真实路径】配置，不加 /api 前缀 ----
+          # 原因：前端 vite 的 rewrite 已经把 /api 去掉（web/vite.config.js:28），
+          #      网关若再按 /api/** 匹配就永远匹配不到。
+          routes:
+            # 主站（后端）所有业务路径
+            # 3G：内容域管理路由（必须排在 backend 之前，管理路径已从 backend 移除，双保险）
+            - id: content-management
+              uri: ${CMS_CONTENT_URI:lb://cms-content-service}
+              order: -1
+              predicates:
+                - Path=/article/**,/my_article/**,/category/**,/tag/**,/series/**,/page/**,/attachment/**,/upload/**,/contents/**
+            # 4.3：交互域管理路由（必须排在 backend 之前；管理路径已从 backend 移除，双保险）
+            - id: interaction-management
+              uri: ${CMS_INTERACTION_URI:lb://cms-interaction-service}
+              order: -1
+              predicates:
+                - Path=/comment/**,/notification/**,/announcement/**,/report/**
+            # 4.4：用户域管理路由（必须排在 backend 之前；管理路径已从 backend 移除，双保险）
+            - id: user-management
+              uri: ${CMS_USER_URI:lb://cms-user-service}
+              order: -1
+              predicates:
+                - Path=/user/**,/menu/**,/dept/**,/log/**
+            - id: backend
+              uri: ${CMS_BACKEND_URI:lb://cms-admin}
+              predicates:
+                # /public /auth = 用户端；其余是管理端（admin 前端 5173 也走网关，路径不带 /admin 前缀）
+                # 注意：必须写成【一条】Path 谓词（逗号分隔多个 pattern）。
+                #   实测：拆成两条 - Path= 会让整条 backend 路由失效（该路由所有请求 404），
+                #   原因待深挖（SCG 路由定义里同一条路由的多个谓词应按 AND 组合，但这里没生效）。
+                - Path=/public/**,/auth/**,/admin/**,/sitemap.xml,/robots.txt,/dashboard/**,/statistics/**
+              # ⚠️ 这里【不能】加 Retry 过滤器（Step 2 实测踩过）：
+              #   网关对下游请求带的是一次性 HMAC 签名（时间戳 + nonce，nonce 只能用一次）。
+              #   Retry 过滤器在失败时会"原样重发"同一个请求（同一 nonce），
+              #   第二次必然被下游判成"重放"并返回 401：
+              #     现象：某个路径后端返回 5xx → 网关重试 → 客户端收到 401 "请求签名已使用过"
+              #   要支持重试，必须让每次尝试重新签名（Gateway 的 Retry 做不到），
+              #   所以暂时不做网关级重试：瞬时错误由调用方（浏览器/前端 axios）重试，
+              #   内部服务调用的重试等 Feign/Resilience4j 方案再评估（同样要保证每次重新签名）。
+            # Swagger / OpenAPI：仅开发期需要，生产可在配置中心里关掉这条路由
+            - id: backend-openapi
+              uri: ${CMS_BACKEND_URI:lb://cms-admin}
+              predicates:
+                - Path=/v3/api-docs/**,/swagger-ui/**,/swagger-ui.html
+            # WebSocket / SockJS：SockJS 会先走 HTTP 传输，因此这里用 http 路由
+            # （阶段 4 换 RabbitMQ broker 后再改成 ws 路由）
+            # 4.3：WebSocket 通知推送迁到交互域（SockJS 仍走 HTTP 路由）
+            - id: interaction-ws
+              uri: ${CMS_INTERACTION_URI:lb://cms-interaction-service}
+              order: -1
+              predicates:
+                - Path=/ws/**
+
+          # 全局去重：后端 SecurityConfig 已经加了 CORS 头，网关再加会变成两个值被浏览器拒绝
+          default-filters:
+            - DedupeResponseHeader=Access-Control-Allow-Origin Access-Control-Allow-Credentials, RETAIN_FIRST
+
+          httpclient:
+            connect-timeout: 3000
+            # AI 助手有 SSE 流，超时要放宽；普通接口由后端自己的超时兜底
+            response-timeout: 120s
+
+# 监控端口：业务口 + 1000（与主站 8081/8082 同一规则）
+management:
+  server:
+    port: ${MANAGEMENT_PORT:9080}
+    address: ${MANAGEMENT_ADDRESS:0.0.0.0}
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus,gateway
+  endpoint:
+    health:
+      show-details: when_authorized
+  metrics:
+    tags:
+      application: cms-gateway
+
+  # ── 阶段 4.5：链路追踪 ──────────────────────────────────────
+  # 采样率 1.0 = 全采（开发期要看全链路，生产可降到 0.1）
+  tracing:
+    sampling:
+      probability: 1.0
+  # 上报到 Zipkin（容器 cms-zipkin:9411；本机 java 进程连 localhost）
+  zipkin:
+    tracing:
+      endpoint: ${ZIPKIN_ENDPOINT:http://localhost:9411/api/v2/spans}
+
+# ===== 网关自己的策略配置（代码里的 GatewayProperties）=====
+cms:
+  gateway:
+    # 内部签名密钥：必须与所有服务的 INTERNAL_SIGNING_SECRET 一致；为空会启动失败
+    internal-signing:
+      secret: ${INTERNAL_SIGNING_SECRET:}
+    jwt:
+      # 与主站签发端一致（主站用 JWT_SECRET 签发，网关用它验签）
+      secret: ${JWT_SECRET:}
+    # 免登录路径（与后端 SecurityConfig.permitAll 保持一致）
+    public-paths:
+      - /public/**
+      - /auth/**
+      - /ws/**
+      - /sitemap.xml
+      - /robots.txt
+      - /swagger-ui/**
+      - /swagger-ui.html
+      - /v3/api-docs/**
+      - /error
+
+logging:
+  level:
+    org.example.cmsgateway: INFO
+    org.springframework.cloud.gateway: INFO
+  # 日志里带 traceId / spanId：跨服务排障时用同一个 id 把日志串起来
+  pattern:
+    correlation: "[${spring.application.name:},%X{traceId:-},%X{spanId:-}] "

@@ -1,0 +1,61 @@
+# Spring Boot 主配置
+#
+# 敏感配置（数据库密码 / JWT 密钥 / API Key 等）放在项目根的 .env 文件里，
+# 它已被 .gitignore 忽略，不会进仓库。
+#
+# ⚠️ Spring Boot 不会自动读取 .env 文件，所以启动时必须由外部注入这些变量：
+#
+#   方式一：IDEA 点运行
+#     运行配置 CmsAdminApplication 里已经配好 9 个环境变量（见
+#     .idea/runConfigurations/CmsAdminApplication.run.xml），
+#     该目录被 .gitignore 忽略，密钥不会进仓库。
+#
+#   方式二：命令行启动
+#     必须在【项目根目录】执行，先把 .env 注入环境再启动：
+#       Get-Content .env | ForEach-Object {
+#         if ($_ -match '^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$') {
+#           [Environment]::SetEnvironmentVariable($matches[1], $matches[2].Trim(), 'Process')
+#         }
+#       }
+#       java -jar cms-admin/target/cms-admin-0.0.1-SNAPSHOT.jar
+#
+#   方式三：docker-compose
+#     由 docker-compose.prod.yml 的 environment 段注入（读同一个 .env）。
+#
+# 为什么不用 spring.config.import 直接把 .env 导进来：
+#   试过 `spring.config.import=optional:file:./.env[.properties]`，
+#   在 cms-admin 作为工作目录时无法解析（file: 相对路径的语义与预期不符），
+#   与其留一个"看起来能用但其实不一定"的配置，不如显式用环境变量注入。
+spring.profiles.active: dev
+
+# ===== 阶段 5.2：熔断/降级配置 =====
+# AI 与内容域读接口共用 cms.resilience.*（5.1 接 Nacos 后只换来源，键名不变）：
+#   enabled=false          → 直接调用（A/B 压测热切换，不需要改阈值 hack）
+#   enabled=true           → 失败率 >= threshold 跳闸 OPEN，wait 后 HALF_OPEN 放探测请求
+# 注意：阈值在 CircuitBreaker 创建后不可变，改阈值需重启；enabled 每次调用读取，热生效。
+cms:
+  resilience:
+    # 阶段 5.2：熔断配置（5.1 接 Nacos 后键名不变，只换配置来源）
+    ai:
+      enabled: true          # false = 直接调用（A/B 压测热切换）
+      sliding-window-size: 10
+      minimum-number-of-calls: 5
+      failure-rate-threshold: 50
+      wait-duration-in-open-state: 30s
+      permitted-number-of-calls-in-half-open-state: 3
+      automatic-transition-from-open-to-half-open-enabled: true
+    content-read:
+      enabled: true
+      sliding-window-size: 10
+      minimum-number-of-calls: 5
+      failure-rate-threshold: 50
+      wait-duration-in-open-state: 30s
+      permitted-number-of-calls-in-half-open-state: 3
+      automatic-transition-from-open-to-half-open-enabled: true
+  security:
+    mode: jwt
+
+# ===== Step 0.5：服务标准约定 =====
+server:
+  # 优雅停机：滚动重启/发布时先停止接收新请求，再等进行中的请求处理完
+  shutdown: graceful

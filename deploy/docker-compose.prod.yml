@@ -1,0 +1,290 @@
+# ============================================================
+# 源点 CMS — 全容器化部署（可选）
+#
+# 用途：把后端 + 两个前端也打进容器，一台机器跑完整套。
+#       日常开发不要用这个（前端会丢掉 Vite 热更新）。
+#
+# ⚠️ 前置条件：MySQL 跑在本机（Windows 服务 MySQL8，端口 3306），不在 compose 里。
+#    容器内的后端通过 host.docker.internal 访问宿主机的 MySQL，
+#    对应 application-docker.yml 里的 url（见该文件注释）。
+#
+# 启动：.\up.ps1 -Prod           （会先做 jar 预检，再 compose up --build）
+# 或：  docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.prod.yml --env-file .env up -d --build
+#
+# 与开发场景的区别：
+#   · 后端用 profile=docker，通过服务名连中间件（redis:6379 / rabbitmq:5672 ...）
+#   · 前端由 Nginx 托管构建产物，不再热更新
+#   · 端口与开发场景保持一致，避免两套配置互相打架
+#
+# 5.5b：六服务全部容器化；应用均带 healthcheck，依赖 Nacos 使用 service_healthy。
+#       全栈启动前必须停掉本地 6 个 Java 进程，否则 8080/8081... 会冲突。
+# ============================================================
+
+services:
+  # AI 能力服务：RAG 索引 / 问答 / 全量重建
+  # 只有它能连 Milvus + 调两家模型；它挂了主站仍可用（BFF 有熔断/降级）
+  ai-service:
+    build:
+      context: ../backend/cms-ai-service
+      dockerfile: Dockerfile
+    container_name: cms_ai_service
+    restart: unless-stopped
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      TZ: Asia/Shanghai
+      # 5.5b：DeepSeek 主模型 + DashScope 备用/embedding 都需要 key
+      DASHSCOPE_API_KEY: ${DASHSCOPE_API_KEY}
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY}
+      # 5.5b：内部签名校验在 AiService 也开启，缺 secret 会启动失败
+      INTERNAL_SIGNING_SECRET: ${INTERNAL_SIGNING_SECRET}
+      NACOS_ADDR: cms-nacos:8848
+      ZIPKIN_ENDPOINT: http://cms-zipkin:9411/api/v2/spans
+      REDIS_HOST: cms-redis
+      REDIS_PORT: 6379
+      MILVUS_HOST: cms-milvus
+      MILVUS_PORT: 19530
+      JAVA_TOOL_OPTIONS: "-Xms128m -Xmx512m"
+    # 512m heap + metaspace/栈/直接内存的硬上限；OOM 只杀本容器
+    mem_limit: 768m
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:9085/actuator/health || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 60s
+    # 不映射端口到宿主机：只在 compose 内部网络可达（对外由主站/网关收口）
+    depends_on:
+      nacos:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      milvus:
+        condition: service_healthy
+
+  # 主站 BFF + 鉴权 + AI + 仪表盘/统计
+  backend:
+    build:
+      context: ../backend/cms-admin
+      dockerfile: Dockerfile
+    container_name: cms_backend
+    restart: unless-stopped
+    extra_hosts:
+      # Linux 上 host.docker.internal 不会自动注入；容器要连宿主机 MySQL
+      - "host.docker.internal:host-gateway"
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      TZ: Asia/Shanghai
+      # 4.6 专用账号；5.5a 已从 compose 移除 root 的 Mysql_Password
+      ADMIN_DB_USERNAME: ${ADMIN_DB_USERNAME}
+      ADMIN_DB_PASSWORD: ${ADMIN_DB_PASSWORD}
+      Mail_send_Username: ${Mail_send_Username}
+      Mail_send_Password: ${Mail_send_Password}
+      RabbitMQ_Username: ${RabbitMQ_Username}
+      RabbitMQ_Password: ${RabbitMQ_Password}
+      JWT_SECRET: ${JWT_SECRET}
+      ALIYUN_OSS_ACCESS_KEY_ID: ${ALIYUN_OSS_ACCESS_KEY_ID}
+      ALIYUN_OSS_ACCESS_KEY_SECRET: ${ALIYUN_OSS_ACCESS_KEY_SECRET}
+      DASHSCOPE_API_KEY: ${DASHSCOPE_API_KEY}
+      NACOS_ADDR: cms-nacos:8848
+      # 5.1：admin 从 Nacos dev namespace 读 cms-admin.yml（限流/熔断热配置）
+      NACOS_CONFIG_NAMESPACE: dev
+      ZIPKIN_ENDPOINT: http://cms-zipkin:9411/api/v2/spans
+      # 只信任网关注入的身份；5.5b 在 application-docker.yml 补了 internal-signing 块
+      CMS_SECURITY_MODE: header
+      INTERNAL_SIGNING_SECRET: ${INTERNAL_SIGNING_SECRET}
+      JAVA_TOOL_OPTIONS: "-Xms128m -Xmx512m"
+    mem_limit: 768m
+    healthcheck:
+      # admin 的 Actuator 在独立管理端口 8082，不要在 8081 上探
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8082/actuator/health || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 60s
+    # 不对外发布端口：外部只能 nginx → gateway → backend。
+    # 需要直连调试时临时打开 ports，并确认 CMS_SECURITY_MODE=jwt。
+    depends_on:
+      nacos:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  # 内容域：文章/分类/标签/系列/页面/附件/上传/ES/定时发布
+  content-service:
+    build:
+      context: ../backend/cms-content-service
+      dockerfile: Dockerfile
+    container_name: cms_content_service
+    restart: unless-stopped
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      TZ: Asia/Shanghai
+      CONTENT_DB_USER: ${CONTENT_DB_USER}
+      CONTENT_DB_PASSWORD: ${CONTENT_DB_PASSWORD}
+      RabbitMQ_Username: ${RabbitMQ_Username}
+      RabbitMQ_Password: ${RabbitMQ_Password}
+      ALIYUN_OSS_ACCESS_KEY_ID: ${ALIYUN_OSS_ACCESS_KEY_ID}
+      ALIYUN_OSS_ACCESS_KEY_SECRET: ${ALIYUN_OSS_ACCESS_KEY_SECRET}
+      NACOS_ADDR: cms-nacos:8848
+      ZIPKIN_ENDPOINT: http://cms-zipkin:9411/api/v2/spans
+      CMS_SECURITY_MODE: header
+      INTERNAL_SIGNING_SECRET: ${INTERNAL_SIGNING_SECRET}
+      JAVA_TOOL_OPTIONS: "-Xms128m -Xmx512m"
+    mem_limit: 768m
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:9083/actuator/health || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 60s
+    depends_on:
+      nacos:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      elasticsearch:
+        condition: service_healthy
+
+  # 交互域：评论/关注/通知/公告/举报/读历史
+  interaction-service:
+    build:
+      context: ../backend/cms-interaction-service
+      dockerfile: Dockerfile
+    container_name: cms_interaction_service
+    restart: unless-stopped
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      TZ: Asia/Shanghai
+      INTERACTION_DB_USERNAME: ${INTERACTION_DB_USERNAME}
+      INTERACTION_DB_PASSWORD: ${INTERACTION_DB_PASSWORD}
+      RabbitMQ_Username: ${RabbitMQ_Username}
+      RabbitMQ_Password: ${RabbitMQ_Password}
+      Mail_send_Username: ${Mail_send_Username}
+      Mail_send_Password: ${Mail_send_Password}
+      NACOS_ADDR: cms-nacos:8848
+      ZIPKIN_ENDPOINT: http://cms-zipkin:9411/api/v2/spans
+      CMS_SECURITY_MODE: header
+      INTERNAL_SIGNING_SECRET: ${INTERNAL_SIGNING_SECRET}
+      JAVA_TOOL_OPTIONS: "-Xms128m -Xmx384m"
+    mem_limit: 640m
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:9084/actuator/health || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 60s
+    depends_on:
+      nacos:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  # 用户域：用户/认证/角色/菜单/部门/审计/日志
+  user-service:
+    build:
+      context: ../backend/cms-user-service
+      dockerfile: Dockerfile
+    container_name: cms_user_service
+    restart: unless-stopped
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      TZ: Asia/Shanghai
+      USER_DB_USERNAME: ${USER_DB_USERNAME}
+      USER_DB_PASSWORD: ${USER_DB_PASSWORD}
+      RabbitMQ_Username: ${RabbitMQ_Username}
+      RabbitMQ_Password: ${RabbitMQ_Password}
+      Mail_send_Username: ${Mail_send_Username}
+      Mail_send_Password: ${Mail_send_Password}
+      ALIYUN_OSS_ACCESS_KEY_ID: ${ALIYUN_OSS_ACCESS_KEY_ID}
+      ALIYUN_OSS_ACCESS_KEY_SECRET: ${ALIYUN_OSS_ACCESS_KEY_SECRET}
+      NACOS_ADDR: cms-nacos:8848
+      ZIPKIN_ENDPOINT: http://cms-zipkin:9411/api/v2/spans
+      CMS_SECURITY_MODE: header
+      INTERNAL_SIGNING_SECRET: ${INTERNAL_SIGNING_SECRET}
+      JAVA_TOOL_OPTIONS: "-Xms128m -Xmx384m"
+    mem_limit: 640m
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:9086/actuator/health || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 60s
+    depends_on:
+      nacos:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  # ---------- 网关：唯一入口 ----------
+  gateway:
+    build:
+      context: ../backend/cms-gateway
+      dockerfile: Dockerfile
+    container_name: cms_gateway
+    restart: unless-stopped
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      TZ: Asia/Shanghai
+      JWT_SECRET: ${JWT_SECRET}
+      INTERNAL_SIGNING_SECRET: ${INTERNAL_SIGNING_SECRET}
+      NACOS_ADDR: cms-nacos:8848
+      ZIPKIN_ENDPOINT: http://cms-zipkin:9411/api/v2/spans
+      JAVA_TOOL_OPTIONS: "-Xms128m -Xmx384m"
+    mem_limit: 640m
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:9080/actuator/health || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 60s
+    # 只为本地调试而发布；生产可以由 nginx/负载均衡在内部访问，不暴露到宿主机
+    ports:
+      - "8080:8080"
+    depends_on:
+      nacos:
+        condition: service_healthy
+      backend:
+        condition: service_healthy
+
+  frontend-admin:
+    build:
+      context: ../admin
+      dockerfile: Dockerfile
+    container_name: cms_frontend_admin
+    restart: unless-stopped
+    ports:
+      - "5173:80"
+    depends_on:
+      - gateway
+
+  frontend-web:
+    build:
+      context: ../web
+      dockerfile: Dockerfile
+    container_name: cms_frontend_web
+    restart: unless-stopped
+    ports:
+      - "5174:80"
+    depends_on:
+      - gateway
+
+  # ---------- Prometheus：compose 版抓取配置 ----------
+  # base 已把宿主机版 prometheus.yml 挂到 /etc/prometheus/prometheus.yml；
+  # compose 的 volumes 按 target 合并，同 target 再挂一次即完成替换，command 不用改。
+  prometheus:
+    volumes:
+      - ./monitor/prometheus.compose.yml:/etc/prometheus/prometheus.yml:ro

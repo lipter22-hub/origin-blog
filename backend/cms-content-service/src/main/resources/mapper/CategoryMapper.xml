@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.example.cmscontent.modules.category.mapper.CategoryMapper">
+
+    <!-- 通用结果映射（可选，用于关联字段与实体属性） -->
+
+
+    <select id="selectAllOrderBySort" resultType="org.example.cmscontent.modules.category.entity.Category">
+        SELECT * FROM cms_category WHERE deleted = 0 ORDER BY sort ASC
+    </select>
+    <select id="countByParentId" resultType="java.lang.Integer">
+        SELECT COUNT(*) FROM cms_category WHERE parent_id = #{id} AND deleted = 0
+    </select>
+</mapper>

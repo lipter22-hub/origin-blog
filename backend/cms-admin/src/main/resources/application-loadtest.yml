@@ -1,0 +1,28 @@
+# 阶段 5.4：压测/验证用 profile（显式小阈值，避免默认 minimum-calls=100 导致 CB 不打开）
+#
+# 用法（与 dev 叠加，dev 提供数据源/端口等）：
+#   $env:SPRING_PROFILES_ACTIVE = "dev,loadtest"
+#   或 java -jar ... --spring.profiles.active=dev,loadtest
+#
+# 注意：阈值在 CircuitBreaker 创建后不可变，切换 profile 需要重启；enabled 是每次调用读取，
+#       可在 Nacos 改 cms.resilience.ai.enabled 做 A/B（5.1 之后）。
+#
+# 这里刻意不写 enabled：profile 文件优先级高于 Nacos 导入的配置，
+# 若在此写 enabled=true，会盖住 Nacos 的 cms.resilience.ai.enabled，热切换 A/B 失效
+# （5.4 实测：Nacos 改成 false 后 CB 仍按 true 工作）。enabled 交给 Nacos / 本地 application.yml。
+cms:
+  resilience:
+    ai:
+      sliding-window-size: 10
+      minimum-number-of-calls: 3
+      failure-rate-threshold: 50
+      wait-duration-in-open-state: 5s
+      permitted-number-of-calls-in-half-open-state: 1
+      automatic-transition-from-open-to-half-open-enabled: true
+    content-read:
+      sliding-window-size: 10
+      minimum-number-of-calls: 3
+      failure-rate-threshold: 50
+      wait-duration-in-open-state: 5s
+      permitted-number-of-calls-in-half-open-state: 1
+      automatic-transition-from-open-to-half-open-enabled: true

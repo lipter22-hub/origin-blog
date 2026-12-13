@@ -1,0 +1,319 @@
+# ============================================================
+# 源点 CMS — 开发环境中间件（不含应用、不含 MySQL）
+#
+# 启动：docker compose up -d
+# 停止：docker compose stop          （保留容器和数据）
+# 清空：docker compose down          （external 卷不会被删，见文件末尾说明）
+#
+# ⚠️ MySQL 是刻意不进容器的：本机装了 MySQL8 服务（3306），
+#    有 Navicat 等 GUI 可以直接看表、改数据、调试，比容器里方便得多。
+#    application-dev.yml 连的就是本机 MySQL。
+#    如果哪天想换成容器版，见 docs/容器整理说明.md 的「MySQL 换回容器」一节。
+#
+# 应用怎么跑：
+#   · 后端  → 本地 IDE / java -jar，profile=dev，连 localhost
+#            业务端口 8081；Actuator 在独立管理端口 8082（阶段 0.2）
+#   · 前端  → npm run dev（Vite 热更新，proxy 到 localhost:8081）
+#   全容器化部署见 deploy/docker-compose.prod.yml
+#
+# 端口约定（重要）：
+#   容器内部一律用官方标准端口（6379 / 5672 / 9200 / 19530 ...）
+#   容器之间互相访问走「服务名:标准端口」，不需要 host 端口
+#   ports 里的「主机端口」只是给本机工具和本地后端连的，按占用情况调整即可
+#   监控：Prometheus 9090、Grafana 3000（都只有主机侧映射，容器内也是标准端口）
+# ============================================================
+
+name: my_cms
+
+services:
+  # ---------- Redis（缓存 + 验证码 + RAG 文本暂存）----------
+  redis:
+    image: redis:7-alpine
+    container_name: cms-redis
+    restart: unless-stopped
+    # 6479 而不是 6379：Windows 端口排除范围 6315-6414 会覆盖 6379，绑不上
+    ports:
+      - "6479:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  # ---------- Nacos 3.0.3（服务发现；阶段 3.2）----------
+  # 单机 + 内置 derby：5.1 起数据卷持久化，重启不丢配置
+  #
+  # 🔴 NACOS_AUTH_TOKEN / IDENTITY_KEY / IDENTITY_VALUE 是【强制】的：
+  #    3.0.3 的 docker-startup.sh 会无条件校验，缺任何一个直接 exit 255
+  #    （实测：即使把鉴权开关关掉也要配）。token 必须是 Base64 且解码后 ≥32 字节。
+  #    值放 .env（已 gitignore），这里用 ${VAR:?} 引用——缺变量时 compose 立刻报中文提示，
+  #    而不是静默传空值让容器起不来。
+  nacos:
+    image: nacos/nacos-server:v3.0.3
+    container_name: cms-nacos
+    restart: unless-stopped
+    environment:
+      MODE: standalone
+      NACOS_AUTH_TOKEN: "${NACOS_AUTH_TOKEN:?请在 .env 设置 NACOS_AUTH_TOKEN}"
+      NACOS_AUTH_IDENTITY_KEY: "${NACOS_AUTH_IDENTITY_KEY:?请在 .env 设置 NACOS_AUTH_IDENTITY_KEY}"
+      NACOS_AUTH_IDENTITY_VALUE: "${NACOS_AUTH_IDENTITY_VALUE:?请在 .env 设置 NACOS_AUTH_IDENTITY_VALUE}"
+      # 开发期关闭控制台/管理端鉴权（服务端 API 鉴权默认就是关的）
+      NACOS_AUTH_CONSOLE_ENABLE: "false"
+      NACOS_AUTH_ADMIN_ENABLE: "false"
+      # 5.5b 按审查建议先降到 256m，5.5c 用 docker stats 实测注册/健康延迟；
+      # 如启动慢或 healthcheck 超时，回退到 512m（Nacos 官方开发建议值）。
+      JVM_XMS: 256m
+      JVM_XMX: 256m
+      # 不给 XMN 时默认等于 XMX（-Xmn256m 不合规），必须显式给
+      JVM_XMN: 128m
+    ports:
+      - "8848:8848"    # 服务端 HTTP（注册/查询）
+      - "9848:9848"    # gRPC 客户端端口（少一个就注册不上）
+      - "9849:9849"    # gRPC 服务端端口
+      - "8849:8080"    # 控制台 UI（打开 http://localhost:8849/ ，注意是根路径）
+    # 阶段 5.1：standalone 的 derby 配置默认在容器内，挂 data 卷后重启不丢
+    volumes:
+      - nacos_data:/home/nacos/data
+    # 5.5b 实测镜像内有 /usr/bin/curl；用 v3 健康端点，应用容器依赖 service_healthy。
+    # 旧注释“镜像没有 curl/wget”已过时，不要再据此删掉 healthcheck。
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8848/nacos/v3/admin/core/cluster/node/self || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+  # ---------- RabbitMQ（异步通知 / 邮件 / AI 审核）----------
+  rabbitmq:
+    image: rabbitmq:3-management-alpine
+    container_name: cms-rabbitmq
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RabbitMQ_Username:?请在 .env 里设置 RabbitMQ_Username}
+      RABBITMQ_DEFAULT_PASS: ${RabbitMQ_Password:?请在 .env 里设置 RabbitMQ_Password}
+    ports:
+      - "5672:5672"          # AMQP，后端连它
+      - "15672:15672"        # 管理台 http://localhost:15672
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 10s
+      retries: 12
+      start_period: 30s
+
+  # ---------- Elasticsearch（全文搜索，失败降级 MySQL LIKE）----------
+  elasticsearch:
+    image: elasticsearch:7.17.28
+    container_name: cms-elasticsearch
+    restart: unless-stopped
+    environment:
+      - discovery.type=single-node
+      - xpack.security.enabled=false
+      - "ES_JAVA_OPTS=-Xms256m -Xmx256m"
+      - TZ=Asia/Shanghai
+    # 9201 而不是 9200：本机 9200 被 cpolar 占用
+    ports:
+      - "9201:9200"
+    volumes:
+      # 原来这个容器没有数据卷，重建即丢索引；补上命名卷
+      - es_data:/usr/share/elasticsearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:9200/_cluster/health || exit 1"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 60s
+
+  # ---------- Milvus 依赖：etcd（元数据）----------
+  etcd:
+    image: quay.io/coreos/etcd:v3.5.25
+    container_name: cms-milvus-etcd
+    restart: unless-stopped
+    environment:
+      - ETCD_AUTO_COMPACTION_MODE=revision
+      - ETCD_AUTO_COMPACTION_RETENTION=1000
+      - ETCD_QUOTA_BACKEND_BYTES=4294967296
+      - ETCD_SNAPSHOT_COUNT=50000
+    volumes:
+      - milvus_etcd:/etcd
+    command: etcd -advertise-client-urls=http://etcd:2379 -listen-client-urls http://0.0.0.0:2379 --data-dir /etcd
+    healthcheck:
+      test: ["CMD", "etcdctl", "endpoint", "health"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 20s
+
+  # ---------- Milvus 依赖：MinIO（对象存储）----------
+  minio:
+    image: minio/minio:RELEASE.2024-05-28T17-19-04Z
+    container_name: cms-milvus-minio
+    restart: unless-stopped
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+    ports:
+      - "9000:9000"          # S3 API
+      - "9001:9001"          # 控制台 http://localhost:9001
+    volumes:
+      - milvus_minio:/minio_data
+    command: minio server /minio_data --console-address ":9001"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 20s
+
+  # ---------- Milvus（向量库：RAG 知识库检索）----------
+  milvus:
+    image: milvusdb/milvus:v3.0-beta
+    container_name: cms-milvus
+    restart: unless-stopped
+    command: ["milvus", "run", "standalone"]
+    security_opt:
+      - seccomp:unconfined
+    environment:
+      ETCD_ENDPOINTS: etcd:2379
+      MINIO_ADDRESS: minio:9000
+      MINIO_ACCESS_KEY_ID: minioadmin
+      MINIO_SECRET_ACCESS_KEY: minioadmin
+    ports:
+      - "19530:19530"        # gRPC，后端连它
+      - "9091:9091"          # 健康检查 / 指标
+    volumes:
+      - milvus_data:/var/lib/milvus
+    depends_on:
+      etcd:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9091/healthz"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 90s
+
+  # ---------- Prometheus（指标抓取与存储，阶段 0.2）----------
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    container_name: cms-prometheus
+    restart: unless-stopped
+    ports:
+      - "9090:9090"          # 控制台 http://localhost:9090
+    volumes:
+      # 只挂配置文件，不覆盖镜像里自带的 /etc/prometheus 其他内容
+      - ./monitor/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      # 时序数据（默认保留期 15 天，见下面 command 的 --storage.tsdb.retention.time）
+      - prometheus_data:/prometheus
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+      # 开发环境只留 7 天，省磁盘；想看得更久就改大
+      - "--storage.tsdb.retention.time=7d"
+      # 打开 Web 管理 API 和生命周期接口。kill -HUP 重载配置需要这个，
+      # 不开的话改了 prometheus.yml 只能重启容器。
+      - "--web.enable-lifecycle"
+    # ── 关键一行 ──────────────────────────────────────────────────
+    # 让容器里能用 host.docker.internal 这个名字访问【宿主机】。
+    # 后端不在 Docker 网络里（跑在 IDEA / java -jar），Prometheus 够不着它，
+    # 只能通过宿主机转一手。host-gateway 是 Docker 提供的特殊值，
+    # 会被解析成宿主机的网关地址。
+    # 不加这行：Linux 上 host.docker.internal 直接解析失败，抓取报 no such host
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+  # ---------- Grafana（指标可视化，阶段 0.2）----------
+  grafana:
+    image: grafana/grafana:11.3.1
+    container_name: cms-grafana
+    restart: unless-stopped
+    environment:
+      # 首次启动用这个账号密码登录，之后存在数据卷里，改这里不再生效
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-admin}
+      # 关掉匿名访问和注册，免得本机随便就能进
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      TZ: Asia/Shanghai
+    ports:
+      - "3000:3000"          # 控制台 http://localhost:3000
+    volumes:
+      # 数据源 + dashboard 的自动配置（见 monitor/grafana/provisioning/...），免去进 UI 手点
+      - ./monitor/grafana/provisioning:/etc/grafana/provisioning:ro
+      # dashboard 的 JSON 本体（provisioning 里的 dashboards.yml 指向这个目录）
+      - ./monitor/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      # 仪表盘、用户、设置等持久化数据
+      - grafana_data:/var/lib/grafana
+    depends_on:
+      - prometheus
+
+  # ---------- Zipkin（链路追踪收集器，阶段 4.5）----------
+  # 为什么需要：拆微服务后一个请求跨 3 个进程，靠日志文件名对不上；
+  # 有了它才能在 UI（http://localhost:9411）里看一次请求经过哪些服务、各段耗时。
+  # 内存存储即可：开发期重启丢历史，不影响排查当次请求。
+  zipkin:
+    image: openzipkin/zipkin:3.4.3
+    container_name: cms-zipkin
+    restart: unless-stopped
+    ports:
+      - "9411:9411"
+    environment:
+      STORAGE_TYPE: mem
+
+  # ---------- Attu（Milvus 可视化控制台，只在需要时启）----------
+  attu:
+    image: zilliz/attu:v2.4
+    container_name: cms-milvus-attu
+    restart: unless-stopped
+    profiles: ["tools"]      # 默认不启动：docker compose --profile tools up -d
+    environment:
+      MILVUS_URL: milvus:19530
+    ports:
+      - "8000:3000"          # http://localhost:8000
+    depends_on:
+      milvus:
+        condition: service_healthy
+
+# ============================================================
+# 数据卷
+# 全部声明为 external：这些卷在手写 docker run 的时期就已存在
+# （compose 项目名同为 my_cms，所以卷名是 my_cms_xxx）。
+# 声明成 external 可保证 compose 接管后数据不丢；
+# 代价是 `docker compose down -v` 删不掉它们，要清空得手动 docker volume rm
+#
+# MySQL 不在容器里，所以这里没有 mysql 卷（原先的 my_cms_mysql_data 已删除）
+# ============================================================
+volumes:
+  redis_data:
+    external: true
+    name: my_cms_redis_data
+  rabbitmq_data:
+    external: true
+    name: my_cms_rabbitmq_data
+  es_data:
+    external: true
+    name: my_cms_es_data
+  milvus_data:
+    external: true
+    name: my_cms_milvus_data
+  milvus_etcd:
+    external: true
+    name: my_cms_milvus_etcd
+  milvus_minio:
+    external: true
+    name: my_cms_milvus_minio
+  # 阶段 5.1：Nacos standalone 的 derby 数据目录（现成容器重建后挂载）
+  nacos_data:
+    external: true
+    name: my_cms_nacos_data
+  # prometheus / grafana 是本轮（阶段 0.2）新加的，没有"手写 docker run 时期"
+  # 的历史包袱，所以用 compose 自动管理的普通命名卷即可
+  # （实际卷名会带项目名前缀：my_cms_prometheus_data / my_cms_grafana_data）
+  prometheus_data:
+  grafana_data:

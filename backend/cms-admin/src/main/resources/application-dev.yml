@@ -1,0 +1,334 @@
+spring:
+  # 阶段 5.1：admin 的 Nacos Config 接入（只 admin；数据源/密钥仍走 .env）
+  #   · dataId 硬编码，避免 import 解析时 spring.application.name 尚未就绪
+  #   · optional：Nacos 不可用时回退本地 yml，不阻断启动（POC 已实测）
+  config:
+    import: 'optional:nacos:cms-admin.yml?group=DEFAULT_GROUP&refreshEnabled=true'
+  # 阶段 3.2：注册到 Nacos 的名字（不写会注册成 "application"）
+  application:
+    name: cms-admin
+  # Feign 客户端（阶段 3.5）：LLM 问答可能十几秒，默认超时会断
+  cloud:
+    # 阶段 3.2：服务发现
+    nacos:
+      discovery:
+        server-addr: ${NACOS_ADDR:localhost:8848}
+        # ⚠️ 必须显式指定：本机有 VMware/WSL 虚拟网卡，自动探测会把 192.168.150.1
+        #    注册进去（实测过）—— 别的进程按那个地址调会连到虚拟网卡上
+        ip: ${NACOS_IP:127.0.0.1}
+        # 阶段 5.1 验收：Nacos 完全不可用时管理端仍能启动（配置走本地默认值）。
+        # 不关 fail-fast 时，注册失败会抛 ErrCode:-401 并让 webServerStartStop 失败。
+        fail-fast: false
+      # 阶段 5.1：配置中心（与 discovery 分开配；namespace 只建 dev）
+      config:
+        server-addr: ${NACOS_ADDR:localhost:8848}
+        namespace: ${NACOS_CONFIG_NAMESPACE:dev}
+        refresh-enabled: true
+    openfeign:
+      client:
+        config:
+          default:
+            connectTimeout: 3000
+            readTimeout: 60000
+          # 3F-2：内容域 Feign 客户端超时（普通读写 2s/5s；ES 重建单独 600s）
+          contentArticleClient:
+            connectTimeout: 2000
+            readTimeout: 5000
+          contentSeriesClient:
+            connectTimeout: 2000
+            readTimeout: 5000
+          contentTagCategoryClient:
+            connectTimeout: 2000
+            readTimeout: 5000
+          contentEsClient:
+            connectTimeout: 2000
+            readTimeout: 600000
+          # 阶段 5.2：AI 慢调用保护（熔断 + 15s 读超时；原来是默认 60s，模型挂起时会拖住线程）
+          aiClient:
+            connectTimeout: 2000
+            readTimeout: 15000
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: jdbc:mysql://localhost:3306/cms_db?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai
+    username: ${ADMIN_DB_USERNAME:}
+    password: ${ADMIN_DB_PASSWORD:}
+    # ── 连接池大小：本轮【没有】改，保持 HikariCP 默认 10 ──────────────────
+    # 阶段 0.7 压测时一度以为池是瓶颈，做了 A/B 对照后被推翻，所以没有落地：
+    #   端点 GET /public/comments/article/7，100 并发 × 60 秒
+    #   pool=10 → 4,885 req/s，P95 28.4ms
+    #   pool=30 → 4,159 req/s，P95 36.5ms   ← 更差，且 pending 峰值从 24 降到 0
+    # 结论：这个负载水平下瓶颈不在连接池。当时看到的 pending=24 是单次采样的
+    # 瞬时尖峰，不足以当作瓶颈证据。
+    #
+    # 教训：判断池不够用的依据是"active 长期贴在 max"【且】"pending 持续 > 0"，
+    # 不能用某个瞬间的峰值。真要调，必须用可信的压测工具做 A/B，否则只是瞎调。
+    # （PowerShell 压测脚本本身可能是瓶颈：单进程 + 每轮同步处理上万个响应体）
+  devtools:
+    restart:
+      enabled: false
+# Redis
+  data:
+    redis:
+      host: localhost          # Redis 服务器地址
+      port: 6479               # Redis 端口（6379 被 Windows 端口排除范围 6315-6414 覆盖）
+      password:                # 如果没有密码则留空
+      database: 0              # 使用的数据库索引
+      timeout: 2000ms          # 连接超时时间
+      lettuce:
+        pool:
+          max-active: 8        # 连接池最大连接数
+          max-idle: 8          # 连接池最大空闲连接数
+          min-idle: 0          # 连接池最小空闲连接数
+          max-wait: -1ms       # 连接池最大阻塞等待时间
+  # ── Spring Cache（缓存层）─────────────────────────────────────────────
+  # CacheManager 现在由 Boot 自动配置创建（不再自定义 cacheManager bean），
+  # 序列化和各区域 TTL 由 RedisCacheConfig 里的两个扩展点提供。
+  # 这样做的原因见 RedisCacheConfig 的类注释 —— 一句话：自定义 CacheManager
+  # 会让下面这些属性全部【静默失效】，且以后 Boot 新增的缓存能力也拿不到。
+  cache:
+    # 显式声明用 Redis。不写也能工作（Boot 按 classpath 探测到 spring-data-redis 就选 Redis），
+    # 但那是"隐式"的：将来有人为了别的用途引入 Caffeine/EhCache 依赖，
+    # 缓存实现可能在无人察觉的情况下被换掉。显式写死，行为可预期。
+    type: redis
+    redis:
+      # 打开命中/未命中统计 → Micrometer 的 cache_gets_total{result=hit|miss}
+      # 这是 Grafana「缓存命中率」面板的数据来源。
+      #
+      # 关键：这个属性只有「CacheManager 由 Boot 创建」时才生效。
+      # 之前项目自己定义 cacheManager bean，自动配置退避，配了也没用，
+      # 只能靠在 builder 上手写 .enableStatistics()。现在改回自动配置后，
+      # 它才真正恢复成一个可用的配置项（代码里那行 .enableStatistics() 已删除）。
+      enable-statistics: true
+# qq邮箱发送邮件服务
+  mail:
+    host: smtp.qq.com
+    port: 587                # 或 465，推荐 587
+    username: ${Mail_send_Username}   # 必须是你自己的邮箱地址
+    password: ${Mail_send_Password}  # 不是QQ登录密码
+    properties:
+      mail:
+        smtp:
+          auth: true
+          starttls:
+            enable: true
+#RabbitMQ
+  rabbitmq:
+    host: localhost
+    port: 5672
+    username: ${RabbitMQ_Username}
+    password: ${RabbitMQ_Password}
+    # outbox relay 依赖 publisher confirm/returns 判断"是否真的投递成功"（缺失则启动失败，见 cms-common-outbox）
+    publisher-confirm-type: correlated
+    publisher-returns: true
+    template:
+      mandatory: true
+
+  elasticsearch:
+    uris: http://localhost:9201
+  # Spring AI Alibaba DashScope（通义千问）
+  ai:
+    dashscope:
+      api-key: ${DASHSCOPE_API_KEY:}
+      chat:
+        options:
+          model: qwen-plus
+
+server:
+  # 8081 而不是 8888：Windows 的动态端口保留段会随 Hyper-V/WSL2/Docker 启动而变化，
+  # 一旦 8888 被圈进保留段（如 8880-8979），绑定会失败并报
+  # "Port 8888 was already in use"（实际没人占用，是权限被剥夺）。
+  # 用 netsh int ipv4 show excludedportrange protocol=tcp 可以查当前保留段。
+  port: 8081
+  tomcat:
+    # ── 为什么必须开这个 ──────────────────────────────────────────────
+    # Spring Boot 默认【不启用】Tomcat 的 MBean registry（官方说是为了性能，
+    # 因为注册大量 MBean 有开销）。后果是：/actuator/metrics 里【完全没有】
+    # tomcat.threads.* 系列指标 —— 实测只有 tomcat.sessions.* 六个。
+    #
+    # 而 tomcat.threads.busy / tomcat.threads.current 正是"线程池是否被打满"的
+    # 核心判断依据（之前只能用"数日志里 [nio-8081-exec-N] 的不同编号"这种土办法，
+    # 见 docs/多线程讲解.md）。不开这个就做不了阶段 0.4 的压测验证。
+    #
+    # 打开后新增的指标：
+    #   tomcat.threads.config.max  线程池上限（200）
+    #   tomcat.threads.current     当前线程总数
+    #   tomcat.threads.busy        正在处理请求的线程数 ← 关键
+    #   tomcat.global.request.*    请求总数/耗时
+    #   tomcat.global.error        错误数
+    mbeanregistry:
+      enabled: true
+
+# ─────────────────────────────────────────────────────────────────────
+# Actuator 监控配置
+# ─────────────────────────────────────────────────────────────────────
+# 显式列出要暴露的端点，【不用 "*"】。
+# 为什么不用通配：Actuator 默认暴露的端点里有 /env（环境变量）、/beans（所有 Bean）、
+# /configprops（配置属性）、/heapdump（堆转储，能拿到内存里的所有对象，包括密码和
+# API Key），/threaddump 等。用 "*" 等于把这些全开出去，其中好几个是敏感信息。
+# 这里只开 4 个真正需要的。
+management:
+  # ── 独立管理端口（阶段 0.2 的核心改动）────────────────────────────────
+  # 让 Actuator 不再挂在业务端口 8081 上，而是单独监听 8082。
+  #
+  # 为什么这么做：Prometheus 是机器（不是人），它没有 JWT，也拿不到账号密码。
+  # 只要 Actuator 和 /api/** 共用一个端口，它俩就共用同一条 SecurityFilterChain，
+  # 于是必须给 Prometheus 单独开一个"例外"。分成两个端口后，这个例外可以
+  # 被精确限制在 8082 上（见 SecurityConfig#managementSecurityFilterChain），
+  # 业务端口的规则里一条监控例外都不需要。
+  #
+  # ⚠️ 实测纠正一个想当然的判断：设了 management.server.port 之后，
+  #    Spring Security 的过滤链【照样作用在 8082 上】（沿用父上下文的过滤器注册）。
+  #    所以光把端口分开、【不】给管理端口单独开链的话，
+  #    /actuator/prometheus 会返回 403（响应头里带 X-Frame-Options 等
+  #    Spring Security 特征头），而不是"免认证直接通"。
+  #    两处必须配套改：这里的 port + SecurityConfig 里的管理端口过滤链。
+  #
+  # 附带影响：8081 上访问 /actuator/** 会返回 403（业务链路 anyRequest().authenticated()），
+  #    而不是 404 —— 因为过滤器在 MVC 之前就把它拦掉了。
+  #
+  # 代价（必须知道，否则等于没做）：
+  #   8082 上【没有认证】。开发时它绑在 0.0.0.0 上，局域网内任何人都能读；
+  #   生产环境必须把它收到回环地址，只让同机的 Prometheus 连：
+  #     management.server.address: 127.0.0.1
+  #   或者用防火墙 / 安全组挡住 8082，绝不能让公网可达。
+  server:
+    port: 8082
+  endpoints:
+    web:
+      exposure:
+        # health     健康检查（后面可以接 docker-compose 的 healthcheck）
+        # info       应用信息
+        # metrics    通用指标（调试时用 /actuator/metrics/{name} 单独查）
+        # prometheus Prometheus 抓取格式（Grafana 的数据来源）
+        include: health,info,metrics,prometheus
+  endpoint:
+    health:
+      # 健康检查显示细节（默认只返回 UP/DOWN 一个词，看不到是哪个组件挂了）
+      show-details: when-authorized
+  metrics:
+    tags:
+      # 给所有指标打上 application 标签，这样 Grafana 里能区分是哪个应用
+      application: my-cms
+
+  # ── 阶段 4.5（提前）：链路追踪 ──────────────────────────────────────
+  # 采样率 1.0 = 全采（开发期要看全链路，生产可降到 0.1）
+  tracing:
+    sampling:
+      probability: 1.0
+  # 上报到 Zipkin（容器 cms-zipkin:9411；本机 java 进程连 localhost）
+  zipkin:
+    tracing:
+      endpoint: ${ZIPKIN_ENDPOINT:http://localhost:9411/api/v2/spans}
+    distribution:
+      # ── 为什么必须开这个（否则算不出 P95）────────────────────────────
+      # Micrometer 默认只输出 http_server_requests_seconds 的 count / sum / max，
+      # 【没有 bucket】。实测查 __name__ 只看到：
+      #   http_server_requests_seconds_count / _sum / _max
+      # 而 PromQL 的 P95 公式依赖 bucket：
+      #   histogram_quantile(0.95, rate(http_server_requests_seconds_bucket[5m]))
+      # 没有 bucket → 这个查询返回空 → 仪表盘上的 P95 面板永远是 No data。
+      #
+      # 打开后每个请求耗时会按 LE 分桶计数（默认 SLA 边界），
+      # 代价：series 数量变多（每个 uri × method × status × le 各一条），
+      # 属于「为了拿到分位数必须付的存储代价」。
+      percentiles-histogram:
+        http.server.requests: true
+      # 可选：同时让客户端算好分位数（不依赖 PromQL 计算）。
+      # 这里是冗余手段，用来交叉验证 histogram_quantile 算得对不对。
+      percentiles:
+        http.server.requests: 0.5,0.95,0.99
+  prometheus:
+    metrics:
+      export:
+        enabled: true
+  health:
+    elasticsearch:
+      # ── 为什么关掉 ES 的健康检查 ──────────────────────────────────────
+      # 实测：/actuator/health 返回 503，details 里只有 elasticsearch 是 DOWN：
+      #   {"status":"DOWN","components":{... "elasticsearch":{"status":"DOWN","details":
+      #     {"error":"TransportException: node: http://localhost:9201/, status: 200,
+      #               [es/cluster.health] Failed to decode response"}}}}
+      #
+      # 根因是【客户端与服务端版本不匹配】：本项目的 ES 是 7.17.28，
+      # 而 Spring Boot 3.5 带的 ES 客户端是 8.x/9.x，解析 cluster.health 的响应结构时失败。
+      # 注意 status: 200 —— HTTP 请求其实是成功的，只是响应体解不出来。
+      #
+      # 而 ES 本身完全正常（索引 24 个文档，搜索接口 code=200 命中 7 条），
+      # 且本项目对 ES 有【降级设计】（ArticleSearchService 失败时回退 MySQL LIKE）。
+      #
+      # 危害：默认 /actuator/health 只要有一个组件 DOWN 就整体返回 503，
+      # 会让 docker-compose healthcheck / K8s 探活 / 负载均衡把实例判成不健康，
+      # 导致"应用明明能用却被反复重启或摘掉"。
+      #
+      # 所以关掉这个不可靠的 indicator。ES 的可观测性改由 Prometheus 侧的
+      # elasticsearch_exporter 或直接监控 ES 的 _cluster/health 负责。
+      enabled: false
+
+jwt:
+  secret: ${JWT_SECRET}
+  expiration: 3600000
+
+debug: false
+
+mybatis-plus:
+  mapper-locations: classpath*:/mapper/**/*.xml
+
+#阿里云OSS
+aliyun:
+  oss:
+    endpoint: oss-cn-hangzhou.aliyuncs.com          # 你的 OSS 地域节点
+    access-key-id: ${ALIYUN_OSS_ACCESS_KEY_ID}                  # 你的 AccessKey ID
+    access-key-secret: ${ALIYUN_OSS_ACCESS_KEY_SECRET}        # 你的 AccessKey Secret
+    bucket-name: bekish                             # 你的 Bucket 名称
+
+# SpringDoc OpenAPI 配置
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html          # Swagger UI 页面路径
+    tags-sorter: alpha              # 标签按字母排序
+    operations-sorter: method       # 接口按方法排序
+  api-docs:
+    path: /v3/api-docs              # OpenAPI 文档路径
+  default-produces-media-type: application/json
+  default-consumes-media-type: application/json
+
+
+# AI 服务地址（阶段 3.2）：留空 = 走 Nacos 服务发现；填了 = 直连（本地调试 / 紧急回滚用）
+ai:
+  service:
+    url: ${AI_SERVICE_URL:}
+
+# ===== 阶段 3.3：鉴权模式（代码在 cms-common-web 的自动装配里）=====
+#   jwt    ：本服务自己解析 JWT（网关没上线时）
+#   header ：信任网关注入的 X-User-*，并校验内部 HMAC 签名（经网关时默认）
+# 通过 .env 的 CMS_SECURITY_MODE 切换，代码不用改。
+cms:
+  security:
+    mode: ${CMS_SECURITY_MODE:jwt}
+    # Step 0.5：内部调用凭证从"静态令牌"升级为"HMAC 短时签名"
+    internal-signing:
+      enabled: true
+      secret: ${INTERNAL_SIGNING_SECRET:}
+      clock-skew-seconds: 60
+
+  # ── outbox（共享模块 cms-common-outbox，阶段 4.2 Step 2b-0）──
+  # 主站作为事件发布方使用：评论数变化 / 审计日志 / 阅读历史（Step 2b 业务改造时接入）
+  # 表：cms_db.outbox；relay 锁 key：lock:outbox-relay:cms-admin
+  # 评论数对账（B1）：评论域定时重算权威计数并发事件，兜底事件链路异常导致的漂移
+  comment:
+    reconcile:
+      initial-delay-ms: ${CMS_COMMENT_RECONCILE_INITIAL_DELAY_MS:60000}
+      fixed-delay-ms: ${CMS_COMMENT_RECONCILE_FIXED_DELAY_MS:86400000}
+
+  outbox:
+    enabled: true
+    fixed-delay-ms: 2000
+    batch-size: 100
+    max-retry: 5
+    retry-backoff-seconds: 10
+
+# ===== 阶段 4.5：日志关联（traceId / spanId）=====
+logging:
+  # 日志里带 traceId / spanId：跨服务排障时用同一个 id 把日志串起来
+  pattern:
+    correlation: "[${spring.application.name:},%X{traceId:-},%X{spanId:-}] "

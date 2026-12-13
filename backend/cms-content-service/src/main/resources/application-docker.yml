@@ -1,0 +1,40 @@
+# 容器环境覆盖（阶段 4.2）
+#
+# 与主站 application-docker.yml 同思路：
+#   · Nacos 用容器名
+#   · 服务发现 IP 自动探测（容器内不能钉 127.0.0.1）
+#   · MySQL 在宿主机（本项目约束），用 host.docker.internal 回连
+#   · Redis / RabbitMQ / ES 用容器名
+spring:
+  cloud:
+    nacos:
+      discovery:
+        server-addr: ${NACOS_ADDR:cms-nacos:8848}
+        ip:
+  datasource:
+    url: jdbc:mysql://host.docker.internal:3306/cms_content?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
+    # 5.5a：显式使用 4.6 的内容域专用账号（base 里的默认值留作本地回退）
+    username: ${CONTENT_DB_USER:cms_content}
+    password: ${CONTENT_DB_PASSWORD}
+  data:
+    redis:
+      host: redis
+      # 5.5c：base 的 Redis 端口是给宿主机开发态用的 6479，容器网络内 Redis 监听 6379；
+      # docker profile 必须显式覆盖，否则 healthcheck 会因 redis:6479 连接拒绝而 DOWN。
+      port: 6379
+      password:
+  rabbitmq:
+    host: rabbitmq
+  elasticsearch:
+    uris: http://elasticsearch:9200
+
+cms:
+  security:
+    # 容器内部署同样是 header 模式 + 签名校验
+    mode: header
+    internal-signing:
+      enabled: true
+
+management:
+  server:
+    address: 0.0.0.0

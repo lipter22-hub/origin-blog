@@ -1,0 +1,19 @@
+# AI 能力服务 —— Docker 环境覆盖（阶段 3.2 补）
+#
+# 为什么需要这个文件：
+#   基础配置为了安全把 server.address 绑在 127.0.0.1（开发期只有本机能调）。
+#   但在 compose 网络里，backend 是通过服务名 `ai-service:8085` 访问它的，
+#   绑 127.0.0.1 会让容器间调用直接 Connection refused。
+#   （这个隐患在做 Nacos 之前就存在，只是没被触发过）
+server:
+  # 容器内必须监听所有网卡
+  address: 0.0.0.0
+
+spring:
+  cloud:
+    nacos:
+      discovery:
+        # 容器内连容器名，不是 localhost
+        server-addr: ${NACOS_ADDR:cms-nacos:8848}
+        # 留空 = 让 Nacos 客户端自动探测容器 IP（这里【不能】用 127.0.0.1）
+        ip:

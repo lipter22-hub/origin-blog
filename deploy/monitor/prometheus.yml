@@ -1,0 +1,86 @@
+# ============================================================
+# Prometheus 抓取配置
+#
+# 这个文件被 docker-compose.yml 挂进 cms-prometheus 容器：
+#   ./monitor/prometheus.yml -> /etc/prometheus/prometheus.yml (只读)
+#
+# 改完不用重建容器，执行下面这条即可让配置生效：
+#   docker exec cms-prometheus kill -HUP 1
+# （或者 docker restart cms-prometheus）
+# ============================================================
+
+global:
+  # 抓取间隔。生产一般 15s/30s，开发压测时 2s 能更快看到曲线变化。
+  # 间隔越小 Prometheus 自己的存储压力越大，所以别在长期跑的环境里用 2s。
+  scrape_interval: 2s
+  scrape_timeout: 2s
+  external_labels:
+    # 所有指标带上这个标签，将来接多个应用/环境时用于区分
+    cluster: my-cms-dev
+
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]
+
+  # ---------- Docker 容器指标（暂时关掉，要用再打开）----------
+  # 需要先起 cadvisor 容器（它要挂 /var/run/docker.sock 和 /sys 等宿主机路径），
+  # 在 Windows 上路径语义和 Linux 不同，坑比较多，所以本轮不启用。
+  # - job_name: cadvisor
+  #   static_configs:
+  #     - targets: ["cadvisor:8080"]
+  # ---------- ai-service（阶段 3.9）：独立服务有自己的监控端口 9085 ----------
+  # 容器内连宿主机：host.docker.internal（compose 里已配 extra_hosts / Docker Desktop 自带）
+  - job_name: my-cms-ai
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["host.docker.internal:9085"]
+        labels:
+          service: cms-ai-service
+
+  # ---------- 阶段 4.3：微服务各自的监控端口（业务口 + 1000）----------
+  - job_name: my-cms-gateway
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["host.docker.internal:9080"]
+        labels:
+          application: my-cms
+          service: cms-gateway
+          env: dev
+
+  - job_name: my-cms-content
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["host.docker.internal:9083"]
+        labels:
+          application: my-cms
+          service: cms-content-service
+          env: dev
+
+  - job_name: my-cms-interaction
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["host.docker.internal:9084"]
+        labels:
+          application: my-cms
+          service: cms-interaction-service
+          env: dev
+
+  # ---------- admin（8082；18082 为临时：本机 8082 被 QQ 占用；QQ 关闭后改回 8082）----------
+  - job_name: my-cms-admin
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["host.docker.internal:18082"]
+        labels:
+          application: my-cms
+          service: cms-admin
+          env: dev
+
+  - job_name: my-cms-user
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["host.docker.internal:9086"]
+        labels:
+          application: my-cms
+          service: cms-user-service
+          env: dev

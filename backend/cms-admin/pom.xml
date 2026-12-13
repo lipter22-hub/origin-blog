@@ -1,0 +1,372 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>org.example</groupId>
+        <artifactId>cms-parent</artifactId>
+        <version>0.0.1-SNAPSHOT</version>
+        <relativePath>../pom.xml</relativePath>
+    </parent>
+
+    <!-- 阶段 3.1：父 pom 换成 cms-parent（它以 spring-boot-starter-parent 为父，所以
+         spring-boot 的依赖/插件管理依旧继承得到，下面这些依赖配置一行没动） -->
+    <artifactId>cms-admin</artifactId>
+    <name>cms-admin</name>
+    <description>cms-admin</description>
+    <url/>
+    <licenses>
+        <license/>
+    </licenses>
+    <developers>
+        <developer/>
+    </developers>
+    <scm>
+        <connection/>
+        <developerConnection/>
+        <tag/>
+        <url/>
+    </scm>
+    <!--
+        版本属性统一在父 pom（cms-parent）的 <properties> 里：
+        mybatis-plus / jjwt / lombok / spring-ai / spring-ai-alibaba / swagger / milvus / fastjson2。
+        spring-ai 必须 >= 1.1.4 的原因见下方 dependencyManagement 的注释。
+    -->
+
+    <!--
+        ══════════════════════════════════════════════════════════════════════
+        为什么必须显式导入 Spring AI BOM
+        ══════════════════════════════════════════════════════════════════════
+        安全公告 CERTFR-2026-AVI-0365（2026-03-27）：
+          Spring AI 1.0.x < 1.0.5 与 1.1.x < 1.1.4 存在多个漏洞，
+          风险包括【远程代码执行(RCE)、SSRF、安全策略绕过】
+          CVE-2026-22738 / CVE-2026-22742 / CVE-2026-22743 / CVE-2026-22744
+
+        实测本项目依赖树：spring-ai-commons / model / rag 等都是 1.1.2 → 在受影响范围内。
+
+        关键坑：spring-ai-alibaba 的 `1.1.2.4-security-fix` 版本【并没有升级上游 Spring AI】，
+        它的 POM 里依赖仍然是 spring-ai-commons:1.1.2、spring-ai-model:1.1.2。
+        所以【只升 Alibaba 的版本号修不掉这个 CVE】。
+
+        正确做法：导入官方 BOM，统一覆盖所有 spring-ai 模块的版本。
+        为什么用 BOM 而不是逐个 <dependency> 指定版本：
+          Spring AI 有 8+ 个模块（commons / model / rag / vector-store / client-chat ...），
+          逐个改容易漏，造成模块间版本混用，反而引入难查的兼容问题。
+          BOM 一次性对齐，且以后升级只需改一个属性。
+        ══════════════════════════════════════════════════════════════════════
+    -->
+    <dependencyManagement>
+        <dependencies>
+            <dependency>
+                <groupId>org.springframework.ai</groupId>
+                <artifactId>spring-ai-bom</artifactId>
+                <version>${spring-ai.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
+    <dependencies>
+        <!-- 阶段 3.1：公共核心（统一响应体 / 分页结果 / 业务异常 / 限流注解） -->
+        <dependency>
+            <groupId>org.example</groupId>
+            <artifactId>cms-common-core</artifactId>
+        </dependency>
+
+        <!-- Redis 分布式基础设施（锁 / 限流桶 / 任务状态表）：与 ai-service 共用同一份实现 -->
+        <dependency>
+            <groupId>org.example</groupId>
+            <artifactId>cms-common-redis</artifactId>
+        </dependency>
+        <!-- 事务性发件箱（共享）：事件在业务事务内落库，relay 可靠投递到 MQ -->
+        <dependency>
+            <groupId>org.example</groupId>
+            <artifactId>cms-common-outbox</artifactId>
+        </dependency>
+
+        <!-- 跨服务契约（阶段 3.4）：ai-service 的入参/出参形状 -->
+        <dependency>
+            <groupId>org.example</groupId>
+            <artifactId>cms-api-contracts</artifactId>
+        </dependency>
+
+        <!-- 阶段 3.3 / D8：跨服务共用的 Web 安全横切件
+             UserPrincipal 已搬到这里（网关场景下所有服务需要同一种身份载体）；
+             InternalTokenFilter / HeaderUserPrincipalFactory 供网关就位后启用 -->
+        <dependency>
+            <groupId>org.example</groupId>
+            <artifactId>cms-common-web</artifactId>
+        </dependency>
+
+        <!-- 声明式 HTTP 客户端（阶段 3.5）：主站调 ai-service。版本由父 pom 的 Spring Cloud BOM 管 -->
+        <dependency>
+            <groupId>org.springframework.cloud</groupId>
+            <artifactId>spring-cloud-starter-openfeign</artifactId>
+        </dependency>
+
+        <!-- 阶段 3.2：注册到 Nacos + 客户端负载均衡
+             ⚠️ loadbalancer 必需：Feign 用服务名（url 留空）时靠它选实例，
+                缺了会报 "No Feign Client for loadBalancing defined" -->
+        <dependency>
+            <groupId>com.alibaba.cloud</groupId>
+            <artifactId>spring-cloud-starter-alibaba-nacos-discovery</artifactId>
+        </dependency>
+        <!-- 阶段 5.1：Nacos Config（只 admin 接入，先收窄范围）
+             ⚠️ 必须用 starter：核心 spring-alibaba-nacos-config 里的旧
+             NacosPropertySourceRefreshListener 对 ConfigData 源失效；starter 的
+             NacosConfigRefreshEventListener 会把 Nacos 变更桥接成 Spring Cloud RefreshEvent，
+             从而触发 ConfigData 重新加载并刷新 Environment。 -->
+        <dependency>
+            <groupId>com.alibaba.cloud</groupId>
+            <artifactId>spring-cloud-starter-alibaba-nacos-config</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.cloud</groupId>
+            <artifactId>spring-cloud-starter-loadbalancer</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter</artifactId>
+        </dependency>
+
+        <!--
+            Actuator + Prometheus：应用监控与指标暴露
+            提供 /actuator/health（健康检查）、/actuator/metrics（指标）、
+            /actuator/prometheus（Prometheus 抓取格式）。
+            见 application-dev.yml 的 management 段与 SecurityConfig 的访问控制。
+        -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-actuator</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.micrometer</groupId>
+            <artifactId>micrometer-registry-prometheus</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+
+        <!-- H2 内存数据库（测试用） -->
+        <!-- 架构测试：把「模块之间不许互相 import entity/mapper」这类约束变成会红的测试 -->
+        <dependency>
+            <groupId>com.tngtech.archunit</groupId>
+            <artifactId>archunit-junit5</artifactId>
+            <version>1.3.0</version>
+            <scope>test</scope>
+        </dependency>
+
+        <dependency>
+            <groupId>com.h2database</groupId>
+            <artifactId>h2</artifactId>
+            <scope>test</scope>
+        </dependency>
+
+        <!-- Spring Boot Web -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-web</artifactId>
+        </dependency>
+
+        <!-- Spring Boot Security -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-security</artifactId>
+        </dependency>
+
+        <!-- 参数校验（Spring Boot 3.x 默认使用 jakarta.validation） -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-validation</artifactId>
+        </dependency>
+
+        <!-- MyBatis-Plus -->
+        <dependency>
+            <groupId>com.baomidou</groupId>
+            <artifactId>mybatis-plus-spring-boot3-starter</artifactId>
+            <version>${mybatis-plus.version}</version>
+        </dependency>
+
+        <!-- 分页插件依赖（3.5.9 版本后必须单独引入） -->
+        <dependency>
+            <groupId>com.baomidou</groupId>
+            <artifactId>mybatis-plus-jsqlparser</artifactId>
+            <version>3.5.12</version>
+        </dependency>
+
+        <!-- MySQL 驱动 -->
+        <dependency>
+            <groupId>com.mysql</groupId>
+            <artifactId>mysql-connector-j</artifactId>
+            <scope>runtime</scope>
+        </dependency>
+
+        <!-- JWT -->
+        <dependency>
+            <groupId>io.jsonwebtoken</groupId>
+            <artifactId>jjwt-api</artifactId>
+            <version>${jjwt.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>io.jsonwebtoken</groupId>
+            <artifactId>jjwt-impl</artifactId>
+            <version>${jjwt.version}</version>
+            <scope>runtime</scope>
+        </dependency>
+
+        <dependency>
+            <groupId>io.jsonwebtoken</groupId>
+            <artifactId>jjwt-jackson</artifactId>
+            <version>${jjwt.version}</version>
+            <scope>runtime</scope>
+        </dependency>
+
+        <!-- Lombok -->
+        <dependency>
+            <groupId>org.projectlombok</groupId>
+            <artifactId>lombok</artifactId>
+            <version>${lombok.version}</version>
+            <optional>true</optional>
+        </dependency>
+
+        <!-- 开发工具：热部署 -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-devtools</artifactId>
+            <scope>runtime</scope>
+            <optional>true</optional>
+        </dependency>
+
+        <!--        Springdoc OpenAPI 依赖-->
+                <dependency>
+                    <groupId>org.springdoc</groupId>
+                    <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
+                    <version>2.8.17</version>
+                </dependency>
+<!--引入依赖（使用 easy-captcha） 验证码-->
+        <dependency>
+            <groupId>com.github.whvcse</groupId>
+            <artifactId>easy-captcha</artifactId>
+            <version>1.6.2</version>
+        </dependency>
+<!--Redis-->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-data-redis</artifactId>
+        </dependency>
+
+        <!-- Spring Cache 抽象层（配合 Redis 实现方法级缓存） -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-cache</artifactId>
+        </dependency>
+
+        <!-- 阿里云 OSS SDK -->
+        <dependency>
+            <groupId>com.aliyun.oss</groupId>
+            <artifactId>aliyun-sdk-oss</artifactId>
+            <version>3.17.4</version>
+        </dependency>
+
+        <!-- Jakarta JAXB API（Java 9+ 需要） -->
+        <dependency>
+            <groupId>jakarta.xml.bind</groupId>
+            <artifactId>jakarta.xml.bind-api</artifactId>
+            <version>4.0.0</version>
+        </dependency>
+
+        <!-- Jakarta JAXB 实现 -->
+        <dependency>
+            <groupId>com.sun.xml.bind</groupId>
+            <artifactId>jaxb-impl</artifactId>
+            <version>4.0.3</version>
+            <scope>runtime</scope>
+        </dependency>
+<!-- AOP（已包含 spring-boot-starter-aop，用于 @Log 和 @RateLimit 切面） -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-aop</artifactId>
+        </dependency>
+
+        <!-- 阶段 3.6：熔断降级（Resilience4j）
+             spring-boot3 版负责自动配置；真正的切面在它传递进来的 resilience4j-spring6 里
+             （CircuitBreakerAspect @Around 包住 @CircuitBreaker 方法），
+             AOP 能力由上面的 spring-boot-starter-aop 提供（aspectjweaver）。
+             ⚠️ version 故意不写：由 Spring Boot BOM 统一管（当前 2.2.0）。
+             曾经钉 2.3.0 导致 boot3=2.3.0 / spring6=2.2.0 混版，
+             启动报 NoClassDefFoundError: RxJava3FallbackDecorator -->
+        <dependency>
+            <groupId>io.github.resilience4j</groupId>
+            <artifactId>resilience4j-spring-boot3</artifactId>
+        </dependency>
+
+        <!-- 阶段 2：限流改用 Redis 令牌桶（common/utils/RedisRateLimiter），
+             本地 Bucket4j 桶在多实例下等于 N 倍额度，已移除该依赖 -->
+<!--        alibaba fastJASON-->
+        <dependency>
+            <groupId>com.alibaba.fastjson2</groupId>
+            <artifactId>fastjson2</artifactId>
+            <version>2.0.62</version>
+        </dependency>
+
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-mail</artifactId>
+        </dependency>
+<!--        RabbitMQ-->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-amqp</artifactId>
+        </dependency>
+
+        <!-- Spring WebSocket + STOMP（实时推送通知给前端） -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-websocket</artifactId>
+        </dependency>
+
+
+        <!-- 阶段 4.5：Feign 调用也能传播 traceId（否则跨进程链路断在 Feign 这里） -->
+        <dependency>
+            <groupId>io.github.openfeign</groupId>
+            <artifactId>feign-micrometer</artifactId>
+        </dependency>
+        <!-- Elasticsearch 全文搜索（Spring Data） -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-data-elasticsearch</artifactId>
+        </dependency>
+
+        <!-- Spring AI Alibaba + DashScope（通义千问） -->
+        <dependency>
+            <groupId>com.alibaba.cloud.ai</groupId>
+            <artifactId>spring-ai-alibaba-starter-dashscope</artifactId>
+            <version>${spring-ai-alibaba.version}</version>
+        </dependency>
+
+        <!-- 阶段 4.5（提前）：链路追踪 —— 版本由 Spring Boot BOM 管理，不手写 -->
+        <dependency>
+            <groupId>io.micrometer</groupId>
+            <artifactId>micrometer-tracing-bridge-brave</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.zipkin.reporter2</groupId>
+            <artifactId>zipkin-reporter-brave</artifactId>
+        </dependency>
+
+    </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-maven-plugin</artifactId>
+            </plugin>
+        </plugins>
+    </build>
+
+</project>

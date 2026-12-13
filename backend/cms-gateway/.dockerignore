@@ -1,0 +1,5 @@
+# 镜像只装 jar（阶段 3.3：宿主机打包，镜像不跑 Maven）
+# 所以：除 target/*.jar 外全部忽略，避免把源码/IDE 文件塞进构建上下文。
+*
+!target/
+!target/*.jar

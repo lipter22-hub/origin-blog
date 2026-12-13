@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.example.cmsuser.modules.statistics.mapper.StatisticsAccessLogMapper">
+
+    <select id="getTodayPV" resultType="java.lang.Long">
+        SELECT COUNT(*) FROM cms_access_log WHERE DATE(access_time) = CURDATE()
+    </select>
+    <select id="getTodayUV" resultType="java.lang.Long">
+        SELECT COUNT(DISTINCT ip) FROM cms_access_log WHERE DATE(access_time) = CURDATE()
+    </select>
+    <select id="getTotalPV" resultType="java.lang.Long">
+        SELECT COUNT(*) FROM cms_access_log
+    </select>
+    <select id="getTodayBounceRate" resultType="java.lang.Double">
+        SELECT ROUND(COUNT(CASE WHEN referer IS NULL OR referer = '' THEN 1 END) * 100.0 / COUNT(*), 1)
+        FROM cms_access_log WHERE DATE(access_time) = CURDATE()
+    </select>
+    <select id="getPVByDate" resultType="java.lang.Integer">
+        SELECT COUNT(*) FROM cms_access_log WHERE DATE(access_time) = #{date}
+    </select>
+    <select id="getUVByDate" resultType="java.lang.Integer">
+        SELECT COUNT(DISTINCT ip) FROM cms_access_log WHERE DATE(access_time) = #{date}
+    </select>
+    <select id="getSourceDistribution" resultType="java.util.Map">
+        SELECT CASE
+            WHEN referer IS NULL OR referer = '' THEN '直接访问'
+            WHEN referer LIKE '%baidu.com%' THEN '百度'
+            WHEN referer LIKE '%google.com%' THEN '谷歌'
+            ELSE '其他来源' END AS source, COUNT(*) AS count
+            FROM cms_access_log GROUP BY source
+    </select>
+    <select id="getHotPages" resultType="java.util.Map">
+        SELECT page_url, COUNT(*) AS views FROM cms_access_log GROUP BY page_url ORDER BY views DESC LIMIT 10
+    </select>
+
+
+
+    <!-- ==================== 仪表盘 PV 读接口（Step 2b-4） ==================== -->
+
+    <select id="selectLast7DaysPVTrend" resultType="java.util.Map">
+        SELECT DATE(access_time) as date, COUNT(*) as count
+        FROM cms_access_log
+        WHERE access_time >= DATE_SUB(CURDATE(), INTERVAL 6 DAY)
+        GROUP BY DATE(access_time)
+        ORDER BY date
+    </select>
+
+    <select id="countTodayPVByArticleIds" resultType="java.lang.Long">
+        SELECT COUNT(*) FROM cms_access_log
+        WHERE DATE(access_time) = CURDATE()
+          AND article_id IN
+        <foreach collection="articleIds" item="aid" open="(" separator="," close=")">
+            #{aid}
+        </foreach>
+    </select>
+
+    <select id="selectPVTrendByArticleIds" resultType="java.util.Map">
+        SELECT DATE(access_time) as date, COUNT(*) as count
+        FROM cms_access_log
+        WHERE access_time >= DATE_SUB(CURDATE(), INTERVAL 6 DAY)
+          AND article_id IN
+        <foreach collection="articleIds" item="aid" open="(" separator="," close=")">
+            #{aid}
+        </foreach>
+        GROUP BY DATE(access_time)
+        ORDER BY date
+    </select>
+</mapper>

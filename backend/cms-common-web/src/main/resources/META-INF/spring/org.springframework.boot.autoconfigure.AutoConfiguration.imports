@@ -1,0 +1,3 @@
+org.example.cmscommon.web.security.CmsInternalSignatureAutoConfiguration
+org.example.cmscommon.web.security.CmsHeaderAuthAutoConfiguration
+org.example.cmscommon.web.security.CmsFeignSigningAutoConfiguration

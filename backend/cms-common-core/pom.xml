@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>org.example</groupId>
+        <artifactId>cms-parent</artifactId>
+        <version>0.0.1-SNAPSHOT</version>
+        <relativePath>../pom.xml</relativePath>
+    </parent>
+
+    <artifactId>cms-common-core</artifactId>
+    <name>cms-common-core</name>
+    <description>
+        零 Spring 依赖的公共核心：统一响应体、分页结果、业务异常、限流注解。
+        任何服务（含 AI/Gateway/BFF）都可以依赖它，不会拖进 Spring Web / JDBC。
+    </description>
+
+    <!--
+        ⚠️ 阶段 3.1 的硬约束（写在执行计划里，不要放宽）：
+          1. 本模块【不许】依赖 Spring Web / JDBC / 任何 cms-* 模块
+          2. GlobalExceptionHandler 与 JwtTokenProvider 【不进】这里
+             —— 前者各服务的错误码不同，后者只有 gateway 需要
+
+        包名说明：暂时沿用 org.example.cmsadmin.common.*，
+        这样 cms-admin 里 800+ 处 import 一行都不用改（先拆产物、后拆包名）。
+        等阶段 3 收尾时可以一次性改成 org.example.cmscommon.*。
+    -->
+
+    <dependencies>
+        <!-- Lombok：编译期注解处理器，运行期不需要 -->
+        <!-- 单元测试（仅 test scope，不破坏"零 Spring"约束） -->
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.projectlombok</groupId>
+            <artifactId>lombok</artifactId>
+            <scope>provided</scope>
+        </dependency>
+
+        <!-- Swagger 注解（@Schema）：只是注解，不引入 springdoc / Spring -->
+        <dependency>
+            <groupId>io.swagger.core.v3</groupId>
+            <artifactId>swagger-annotations-jakarta</artifactId>
+            <version>${swagger-annotations.version}</version>
+            <scope>provided</scope>
+        </dependency>
+    </dependencies>
+
+</project>

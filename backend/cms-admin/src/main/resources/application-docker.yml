@@ -1,0 +1,128 @@
+spring:
+  # 5.5c：docker profile 不会加载 application-dev.yml，服务名必须在这里也声明，
+  # 否则 NacosServiceRegistry 会打印 "No service to register" 且网关发现不到 cms-admin。
+  application:
+    name: cms-admin
+  # 阶段 5.1：容器内也读 dev namespace 的 cms-admin.yml（本地 dev 与 compose 共用 dev）
+  config:
+    import: 'optional:nacos:cms-admin.yml?group=DEFAULT_GROUP&refreshEnabled=true'
+  # 阶段 3.2：容器内连 nacos 容器名
+  cloud:
+    nacos:
+      discovery:
+        server-addr: ${NACOS_ADDR:cms-nacos:8848}
+        # 与 dev 保持一致：Nacos 不可用时不因注册失败阻断启动
+        fail-fast: false
+      config:
+        server-addr: ${NACOS_ADDR:cms-nacos:8848}
+        namespace: ${NACOS_CONFIG_NAMESPACE:dev}
+        refresh-enabled: true
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    # MySQL 刻意留在宿主机（本机装了 MySQL8 服务，有 GUI 方便看数据、调 SQL）
+    # 容器内的后端用 host.docker.internal 回连宿主机；docker-compose.prod.yml 里已加 extra_hosts
+    url: jdbc:mysql://host.docker.internal:3306/cms_db?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
+    # 5.5a：容器内也必须使用 4.6 的专用账号，不能退回 root
+    username: ${ADMIN_DB_USERNAME}
+    password: ${ADMIN_DB_PASSWORD}
+  data:
+    redis:
+      host: redis
+      port: 6379
+      password:
+      database: 0
+      timeout: 2000ms
+      lettuce:
+        pool:
+          max-active: 8
+          max-idle: 8
+          min-idle: 0
+          max-wait: -1ms
+  mail:
+    host: smtp.qq.com
+    port: 587
+    username: ${Mail_send_Username}
+    password: ${Mail_send_Password}
+    properties:
+      mail:
+        smtp:
+          auth: true
+          starttls:
+            enable: true
+  rabbitmq:
+    host: rabbitmq
+    port: 5672
+    username: ${RabbitMQ_Username}
+    password: ${RabbitMQ_Password}
+    # outbox relay 需要（生产同样必须开，否则启动失败，见 cms-common-outbox）
+    publisher-confirm-type: correlated
+    publisher-returns: true
+    template:
+      mandatory: true
+
+  elasticsearch:
+    uris: http://elasticsearch:9200
+  # Spring AI Alibaba DashScope
+  ai:
+    dashscope:
+      api-key: ${DASHSCOPE_API_KEY:}
+      chat:
+        options:
+          model: qwen-plus
+
+server:
+  # 与 dev 保持一致用 8081（8888 会被 Windows 动态保留段圈住；容器内虽然不受影响，
+  # 但保持两个 profile 端口一致可以避免混淆）
+  port: 8081
+
+# 5.5a：容器内 Actuator 必须走独立管理端口。base/dev 的 8082 只写在 dev，
+# docker profile 不补的话会落回业务口 8081；容器内 8082 未被 QQ 占用，直接用 8082。
+management:
+  server:
+    port: 8082
+    address: 0.0.0.0
+  endpoints:
+    web:
+      exposure:
+        # dev 的 exposure 只写在 application-dev.yml；docker profile 不继承 dev，
+        # 默认只暴露 health，Prometheus 抓 /actuator/prometheus 会落回业务链拿 403。
+        include: health,info,metrics,prometheus
+  health:
+    elasticsearch:
+      # 5.5c：docker profile 未继承 dev 的这条关闭配置；容器内 ES 服务端仍是 7.17.28，
+      # 而 Boot 3.5 的 ES 客户端解析 cluster.health 时缺 unassignedPrimaryShards 字段，
+      # /actuator/health 会整体 DOWN，导致 compose healthcheck 判死。ES 本身正常，
+      # 搜索/索引仍可用；生产监控交给 Prometheus 侧。
+      enabled: false
+
+# 5.5b：容器内也必须校验内部签名；缺失 secret 时 Feign 签名自动装配会直接启动失败。
+# base 的 mode 是 jwt（本地直连），容器里走网关统一入口，因此默认 header。
+cms:
+  security:
+    mode: ${CMS_SECURITY_MODE:header}
+    internal-signing:
+      enabled: true
+      secret: ${INTERNAL_SIGNING_SECRET:}
+      clock-skew-seconds: 60
+
+jwt:
+  secret: ${JWT_SECRET}
+  expiration: 3600000
+
+mybatis-plus:
+  mapper-locations: classpath*:/mapper/**/*.xml
+
+aliyun:
+  oss:
+    endpoint: oss-cn-hangzhou.aliyuncs.com
+    access-key-id: ${ALIYUN_OSS_ACCESS_KEY_ID}
+    access-key-secret: ${ALIYUN_OSS_ACCESS_KEY_SECRET}
+    bucket-name: bekish
+
+# Elasticsearch
+es:
+  host: elasticsearch
+  port: 9200
+  enabled: true
+
+# Milvus
