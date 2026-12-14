@@ -38,11 +38,18 @@
 
 	handle /api/* {
 		uri strip_prefix /api
-		reverse_proxy gateway:8080
+		reverse_proxy gateway:8080 {
+			# 覆盖客户端伪造的转发头，网关据此识别可信代理来源
+			header_up X-Forwarded-For {remote_host}
+			header_up X-Real-IP {remote_host}
+		}
 	}
 
 	handle /ws* {
-		reverse_proxy gateway:8080
+		reverse_proxy gateway:8080 {
+			header_up X-Forwarded-For {remote_host}
+			header_up X-Real-IP {remote_host}
+		}
 	}
 
 	handle {
@@ -56,11 +63,17 @@ admin.{$DOMAIN} {
 
 	handle /api/* {
 		uri strip_prefix /api
-		reverse_proxy gateway:8080
+		reverse_proxy gateway:8080 {
+			header_up X-Forwarded-For {remote_host}
+			header_up X-Real-IP {remote_host}
+		}
 	}
 
 	handle /ws* {
-		reverse_proxy gateway:8080
+		reverse_proxy gateway:8080 {
+			header_up X-Forwarded-For {remote_host}
+			header_up X-Real-IP {remote_host}
+		}
 	}
 
 	handle {

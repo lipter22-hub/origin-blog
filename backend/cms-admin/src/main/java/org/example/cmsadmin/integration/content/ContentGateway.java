@@ -104,6 +104,27 @@ public class ContentGateway {
     }
 
     /**
+     * 记录一次公开文章阅读（旁路，不参与详情熔断/降级）
+     * <p>
+     * 阅读量计数与阅读历史是详情主流程的旁路：失败只记录警告并返回 null，
+     * 不能让“计数失败”把已经取到的文章详情变成 503。
+     * </p>
+     *
+     * @param id    文章ID
+     * @param title 文章标题快照
+     * @param cover 文章封面快照
+     * @return 自增后的阅读量；调用失败或文章已下架时为 null
+     */
+    public Integer recordPublicView(Long id, String title, String cover) {
+        try {
+            return call(() -> articleClient.recordPublicView(id, title, cover));
+        } catch (Exception e) {
+            log.warn("记录文章阅读失败: articleId={}, msg={}", id, e.getMessage());
+            return null;
+        }
+    }
+
+    /**
      * 热门文章
      *
      * @return 热门文章

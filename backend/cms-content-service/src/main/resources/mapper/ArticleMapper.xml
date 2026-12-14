@@ -73,9 +73,14 @@
         WHERE a.id = #{id}
     </select>
 
-    <update id="incrementViews">
-        UPDATE cms_article SET views = views + 1 WHERE id = #{id}
+    <update id="incrementPublicViews">
+        UPDATE cms_article SET views = views + 1
+        WHERE id = #{id} AND status = 1 AND deleted = 0
     </update>
+
+    <select id="selectViews" resultType="java.lang.Integer">
+        SELECT views FROM cms_article WHERE id = #{id} AND deleted = 0
+    </select>
 
     <select id="countByCategoryId" resultType="java.lang.Integer">
         SELECT COUNT(1) FROM cms_article WHERE category_id = #{categoryId} AND status = 1

@@ -42,6 +42,16 @@ public class GatewayProperties {
     );
 
     /**
+     * 可信反向代理地址/网段（精确 IP 或 IPv4 CIDR，逗号分隔）。
+     * <p>
+     * 只有来自这些地址的请求，网关才保留其传入的 {@code X-Forwarded-For}：
+     * 生产由 Caddy 覆盖该头后转发（Caddy 在 Docker 私网内），本地直连网关时
+     * 客户端自带的 XFF 一律丢弃，防止伪造客户端 IP 绕过限流、污染访问日志。
+     * </p>
+     */
+    private List<String> trustedProxies = List.of("172.16.0.0/12");
+
+    /**
      * 内网调用签名配置（Step 0.5：替代静态内部令牌）。
      * <p>为空时启动失败（避免"网关开了、下游没开"这种半吊子状态）。</p>
      */

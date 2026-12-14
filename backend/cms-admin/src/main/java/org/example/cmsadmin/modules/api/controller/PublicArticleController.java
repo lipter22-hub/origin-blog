@@ -2,6 +2,7 @@ package org.example.cmsadmin.modules.api.controller;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import jakarta.validation.Valid;
 import jakarta.servlet.http.HttpServletRequest;
 import org.example.cmsadmin.common.annotation.RateLimit;
 import org.example.cmsadmin.common.exception.BusinessException;
@@ -103,7 +104,7 @@ public class PublicArticleController {
      */
     @GetMapping
     @RateLimit(capacity = 60, refillRate = 60, refillPeriod = 60)
-    public Result<PageResult<PublicArticleVO>> list(PublicArticleQueryParam param) {
+    public Result<PageResult<PublicArticleVO>> list(@Valid PublicArticleQueryParam param) {
         // "关注 Tab" 的组合职责在 API 层（未来是 BFF）：
         // 内容域只认识"按作者集合过滤 + 排序"，不知道"关注"是什么概念。
         if ("followed".equals(param.getOrderBy())) {
@@ -149,7 +150,7 @@ public class PublicArticleController {
      */
     @GetMapping("/search")
     @RateLimit(capacity = 30, refillRate = 30, refillPeriod = 60)
-    public Result<Map<String, Object>> search(PublicSearchParam param) {
+    public Result<Map<String, Object>> search(@Valid PublicSearchParam param) {
         // 优先 ES 搜索，失败回退 MySQL LIKE
         Map<String, Object> esResult = contentGateway.search(
                 param.getKeyword(), param.getPageNum(), param.getPageSize());
@@ -279,7 +280,7 @@ public class PublicArticleController {
     /**
      * 文章详情（文章详情页用）
      *
-     * 含作者头像信息，自动增加阅读量，无需登录
+     * 含作者头像信息；阅读量由内容域旁路自增，无需登录
      *
      *
      * @param id 文章ID（路径参数）
@@ -290,6 +291,11 @@ public class PublicArticleController {
         PublicArticleVO vo = contentGateway.getPublicArticle(id);
         if (vo == null) {
             throw new BusinessException("文章不存在或未发布");
+        }
+        // 阅读量/阅读历史放在缓存方法之外：每次访问都计数，失败不影响详情返回
+        Integer views = contentGateway.recordPublicView(id, vo.getTitle(), vo.getCover());
+        if (views != null) {
+            vo.setViews(views);
         }
         recordAccess(id, request);
         return Result.success(vo);

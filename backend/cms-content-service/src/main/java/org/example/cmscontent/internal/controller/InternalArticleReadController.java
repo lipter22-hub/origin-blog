@@ -1,5 +1,6 @@
 package org.example.cmscontent.internal.controller;
 
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.example.cmsadmin.common.result.PageResult;
 import org.example.cmsadmin.common.result.Result;
@@ -57,7 +58,7 @@ public class InternalArticleReadController {
     @PostMapping("/public-page")
     public Result<PageResult<PublicArticleVO>> pagePublicArticles(
             @RequestParam(required = false) List<Long> authorIds,
-            @RequestBody PublicArticleQueryParam param) {
+            @Valid @RequestBody PublicArticleQueryParam param) {
         if (authorIds == null || authorIds.isEmpty()) {
             return Result.success(articleService.pagePublicArticles(param));
         }
@@ -73,6 +74,25 @@ public class InternalArticleReadController {
     @GetMapping("/{id}")
     public Result<PublicArticleVO> getPublicArticle(@PathVariable Long id) {
         return Result.success(articleService.getPublicArticle(id));
+    }
+
+    /**
+     * 记录一次公开文章阅读（自增阅读量 + 写阅读历史事件）
+     * <p>
+     * 由 admin BFF 在读取详情缓存后通过 Feign 调用；标题/封面作为阅读历史快照传入。
+     * 文章不存在/已下架时返回 data=null，不抛业务异常。
+     * </p>
+     *
+     * @param id    文章ID
+     * @param title 文章标题快照
+     * @param cover 文章封面快照
+     * @return 自增后的阅读量；文章不存在/未发布时为 null
+     */
+    @PostMapping("/{id}/view")
+    public Result<Integer> recordPublicView(@PathVariable Long id,
+                                            @RequestParam(required = false) String title,
+                                            @RequestParam(required = false) String cover) {
+        return Result.success(articleService.recordPublicView(id, title, cover));
     }
 
     /**

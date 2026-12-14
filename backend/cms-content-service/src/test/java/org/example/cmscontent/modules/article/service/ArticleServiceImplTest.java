@@ -18,7 +18,9 @@ import org.example.cmscontent.modules.article.mapper.ArticleLikeMapper;
 import org.example.cmscontent.modules.article.mapper.ArticleMapper;
 import org.example.cmscontent.modules.article.service.Impl.ArticleServiceImpl;
 import org.example.cmscontent.modules.article.vo.ArticleVO;
+import org.example.cmscontent.config.ContentMqConstants;
 import org.example.cmscontent.event.ContentEventPublisher;
+import org.example.cmscontracts.event.ArticleReadEvent;
 import org.example.cmscommon.web.security.UserPrincipal;
 import org.example.cmscontent.modules.tag.entity.Tag;
 import org.example.cmscontent.modules.tag.mapper.ArticleTagMapper;
@@ -31,6 +33,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
+import org.mockito.ArgumentCaptor;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
@@ -105,6 +108,35 @@ MybatisPlusTestSupport.init(Article.class);
         mockAuth(2L);
         when(articleMapper.selectById(1L)).thenReturn(null);
         assertThrows(BusinessException.class, () -> articleService.likeArticle(1L));
+    }
+
+    @Test
+    @DisplayName("点赞：草稿文章不允许点赞，也不产生通知/计数")
+    void likeArticle_shouldRejectDraftArticle() {
+        mockAuth(1L);
+        Article article = article(1L, "草稿", 2L, 0);
+        article.setStatus(0);
+        when(articleMapper.selectById(1L)).thenReturn(article);
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> articleService.likeArticle(1L));
+        assertTrue(ex.getMessage().contains("未发布"));
+        verify(articleLikeMapper, never()).insert(any(ArticleLike.class));
+        verify(articleMapper, never()).update(isNull(), any(LambdaUpdateWrapper.class));
+        verify(rabbitTemplate, never()).convertAndSend(anyString(), anyString(), any(Object.class));
+    }
+
+    @Test
+    @DisplayName("点赞：已下架文章不允许点赞，与收藏接口保持一致")
+    void likeArticle_shouldRejectTakenDownArticle() {
+        mockAuth(1L);
+        Article article = article(1L, "已下架", 2L, 5);
+        article.setStatus(2);
+        when(articleMapper.selectById(1L)).thenReturn(article);
+
+        assertThrows(BusinessException.class, () -> articleService.likeArticle(1L));
+        verify(articleLikeMapper, never()).insert(any(ArticleLike.class));
+        verify(articleMapper, never()).update(isNull(), any(LambdaUpdateWrapper.class));
     }
 
     @Test
@@ -310,8 +342,8 @@ MybatisPlusTestSupport.init(Article.class);
     }
 
     @Test
-    @DisplayName("文章详情：存在时返回 + 阅读量递增")
-    void getArticle_shouldReturnAndIncrementViews() {
+    @DisplayName("管理端文章详情：存在时返回，不自增阅读量")
+    void getArticle_shouldReturnWithoutIncrementingViews() {
         ArticleVO vo = new ArticleVO();
         vo.setId(1L); vo.setTitle("测试");
         when(articleMapper.selectArticleDetail(1L)).thenReturn(vo);
@@ -320,7 +352,7 @@ MybatisPlusTestSupport.init(Article.class);
 
         assertNotNull(result);
         assertEquals("测试", result.getTitle());
-        verify(articleMapper).incrementViews(1L);
+        verify(articleMapper, never()).incrementPublicViews(any());
     }
 
     // ==================== 热门文章 ====================
@@ -431,5 +463,87 @@ MybatisPlusTestSupport.init(Article.class);
         articleService.pagePublicArticles(param);
 
         verify(articleMapper).selectPublicArticles(any(Page.class), same(param), isNull());
+    }
+
+    // ==================== 公开详情纯读与阅读量旁路 ====================
+
+    @Test
+    @DisplayName("公开详情：缓存方法纯读，不自增阅读量、不写阅读事件")
+    void getPublicArticle_shouldBePureRead() {
+        mockAuth(5L);
+        PublicArticleVO vo = new PublicArticleVO();
+        vo.setId(1L);
+        vo.setTitle("缓存中的文章");
+        vo.setViews(10);
+        when(articleMapper.selectPublicArticleDetail(1L)).thenReturn(vo);
+        when(tagService.getTagsByArticleIds(anyList())).thenReturn(Collections.emptyMap());
+
+        PublicArticleVO result = articleService.getPublicArticle(1L);
+
+        assertSame(vo, result);
+        verify(articleMapper, never()).incrementPublicViews(any());
+        verify(eventPublisher, never()).publish(anyString(), anyString(), anyString(), any());
+    }
+
+    @Test
+    @DisplayName("阅读量旁路：每次访问自增并返回最新阅读量，登录用户写阅读事件")
+    void recordPublicView_shouldIncrementAndPublishReadEvent() {
+        mockAuth(7L);
+        when(articleMapper.incrementPublicViews(1L)).thenReturn(1);
+        when(articleMapper.selectViews(1L)).thenReturn(12);
+
+        Integer views = articleService.recordPublicView(1L, "文章标题", "/cover.png");
+
+        assertEquals(12, views, "应返回自增后的最新阅读量");
+        ArgumentCaptor<ArticleReadEvent> captor = ArgumentCaptor.forClass(ArticleReadEvent.class);
+        verify(eventPublisher).publish(
+                eq("ARTICLE_READ"),
+                eq(ContentMqConstants.ARTICLE_READ_EXCHANGE),
+                eq(ContentMqConstants.ARTICLE_READ_ROUTING_KEY),
+                captor.capture());
+        ArticleReadEvent event = captor.getValue();
+        assertEquals(7L, event.getUserId());
+        assertEquals(1L, event.getArticleId());
+        assertEquals("文章标题", event.getTitle());
+        assertEquals("/cover.png", event.getCover());
+    }
+
+    @Test
+    @DisplayName("阅读量旁路：匿名访问只自增不写阅读事件")
+    void recordPublicView_anonymousShouldNotPublishEvent() {
+        clearAuth();
+        when(articleMapper.incrementPublicViews(1L)).thenReturn(1);
+        when(articleMapper.selectViews(1L)).thenReturn(8);
+
+        Integer views = articleService.recordPublicView(1L, "文章标题", null);
+
+        assertEquals(8, views);
+        verify(eventPublisher, never()).publish(anyString(), anyString(), anyString(), any());
+    }
+
+    @Test
+    @DisplayName("阅读量旁路：文章不存在/未发布时返回 null，不查询不写事件")
+    void recordPublicView_shouldReturnNullWhenArticleNotPublished() {
+        mockAuth(7L);
+        when(articleMapper.incrementPublicViews(1L)).thenReturn(0);
+
+        assertNull(articleService.recordPublicView(1L, "已下架", null));
+
+        verify(articleMapper, never()).selectViews(any());
+        verify(eventPublisher, never()).publish(anyString(), anyString(), anyString(), any());
+    }
+
+    @Test
+    @DisplayName("阅读量旁路：阅读事件失败不影响详情主流程，仍返回最新阅读量")
+    void recordPublicView_shouldNotFailWhenEventPublishFails() {
+        mockAuth(7L);
+        when(articleMapper.incrementPublicViews(1L)).thenReturn(1);
+        when(articleMapper.selectViews(1L)).thenReturn(9);
+        doThrow(new RuntimeException("outbox down"))
+                .when(eventPublisher).publish(anyString(), anyString(), anyString(), any());
+
+        Integer views = articleService.recordPublicView(1L, "文章标题", null);
+
+        assertEquals(9, views);
     }
 }

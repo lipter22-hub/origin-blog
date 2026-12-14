@@ -65,6 +65,19 @@ public interface ContentArticleClient {
     Result<PublicArticleVO> getPublicArticle(@PathVariable("id") Long id);
 
     /**
+     * 记录一次公开文章阅读（自增阅读量 + 写阅读历史事件）
+     *
+     * @param id    文章ID
+     * @param title 文章标题快照
+     * @param cover 文章封面快照
+     * @return 自增后的阅读量；文章不存在/未发布时为 null
+     */
+    @PostMapping("/internal/content/articles/{id}/view")
+    Result<Integer> recordPublicView(@PathVariable("id") Long id,
+                                     @RequestParam(value = "title", required = false) String title,
+                                     @RequestParam(value = "cover", required = false) String cover);
+
+    /**
      * 热门文章
      *
      * @return 热门文章

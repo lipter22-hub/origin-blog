@@ -139,6 +139,9 @@ cms:
     jwt:
       # 与主站签发端一致（主站用 JWT_SECRET 签发，网关用它验签）
       secret: ${JWT_SECRET:}
+    # 可信反向代理（Caddy 在 Docker 私网内）；只有来自这些网段的 XFF 才保留，
+    # 直连客户端自带的 X-Forwarded-For 会被网关覆盖，防止伪造 IP 绕过限流
+    trusted-proxies: "${CMS_TRUSTED_PROXIES:172.16.0.0/12}"
     # 免登录路径（与后端 SecurityConfig.permitAll 保持一致）
     public-paths:
       - /public/**

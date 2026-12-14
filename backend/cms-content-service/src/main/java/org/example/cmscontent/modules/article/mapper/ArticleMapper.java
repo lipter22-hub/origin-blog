@@ -37,11 +37,20 @@ public interface ArticleMapper extends BaseMapper<Article> {
     ArticleVO selectArticleDetail(Long id);
 
     /**
-     * 增加文章浏览数
+     * 公开文章阅读量自增（仅已发布且未删除的文章）
      *
      * @param id 文章ID
+     * @return 受影响行数；0 表示文章不存在/未发布/已删除
      */
-    void incrementViews(@Param("id") Long id);
+    int incrementPublicViews(@Param("id") Long id);
+
+    /**
+     * 查询文章当前阅读量
+     *
+     * @param id 文章ID
+     * @return 阅读量；文章不存在时返回 null
+     */
+    Integer selectViews(@Param("id") Long id);
 
     /**
      * 根据分类ID统计 分类下的文章数  用于删除分类时判断

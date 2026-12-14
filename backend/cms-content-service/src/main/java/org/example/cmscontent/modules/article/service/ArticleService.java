@@ -83,12 +83,28 @@ public interface ArticleService {
     PageResult<PublicArticleVO> pagePublicArticles(PublicArticleQueryParam param, List<Long> authorIds);
 
     /**
-     * 用户端查询文章详情（含作者头像，自动增加阅读量）
+     * 用户端查询文章详情（含作者头像）
+     * <p>
+     * 纯读缓存接口，不负责阅读量自增；阅读量/阅读历史由 {@link #recordPublicView(Long, String, String)} 旁路完成。
+     * </p>
      *
      * @param id 文章ID
      * @return 公开文章详情
      */
     PublicArticleVO getPublicArticle(Long id);
+
+    /**
+     * 记录一次公开文章阅读（自增阅读量 + 写阅读历史事件）
+     * <p>
+     * 由 BFF 在读取详情缓存之后调用；文章不存在或未发布时返回 null，不抛异常。
+     * </p>
+     *
+     * @param id    文章ID
+     * @param title 文章标题快照（阅读历史用）
+     * @param cover 文章封面快照（阅读历史用）
+     * @return 自增后的阅读量；文章不存在/未发布时为 null
+     */
+    Integer recordPublicView(Long id, String title, String cover);
 
     /**
      * 查询热门文章 Top10（按阅读量降序）

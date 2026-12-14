@@ -102,6 +102,9 @@ public class ArticleServiceImpl extends ServiceImpl<ArticleMapper, Article> impl
 
     /**
      * 根据ID查询文章
+     *
+     * <p>管理端详情读取，只返回当前阅读量，不自增。</p>
+     *
      * @param id
      * @return
      */
@@ -112,7 +115,6 @@ public class ArticleServiceImpl extends ServiceImpl<ArticleMapper, Article> impl
         if (articleVO == null) {
             throw new BusinessException("文章不存在");
         }
-        articleMapper.incrementViews(id);
         return articleVO;
     }
 
@@ -146,8 +148,10 @@ public class ArticleServiceImpl extends ServiceImpl<ArticleMapper, Article> impl
         UserPrincipal liker = (UserPrincipal) authentication.getPrincipal();
 
         Article article = getById(articleId);
-        if (article == null) {
-            throw new BusinessException("文章不存在");
+        // 与收藏接口保持一致：草稿/已下架文章不允许点赞，
+        // 否则公开详情接口看不到的文章仍能被直接调用点赞并产生通知。
+        if (article == null || article.getStatus() == null || article.getStatus() != 1) {
+            throw new BusinessException("文章不存在或未发布");
         }
 
         // toggle 模式：已点赞则取消，未点赞则点赞
@@ -249,9 +253,11 @@ public class ArticleServiceImpl extends ServiceImpl<ArticleMapper, Article> impl
     }
 
     /**
-     * 用户端查询文章详情（含作者头像，自动增加阅读量）
+     * 用户端查询文章详情（含作者头像）
      * <p>
-     * 结果缓存 10 分钟，阅读量异步更新允许一定延迟。
+     * 结果缓存 10 分钟。本方法保持纯读：阅读量自增与阅读历史事件由
+     * {@link #recordPublicView(Long, String, String)} 在缓存之外旁路完成，
+     * 否则缓存命中时不会自增、返回的 views 也永远是自增前的旧值。
      * 缓存 key 为文章 ID，点赞/收藏/更新文章时自动清除。
      * sync = true 防止缓存击穿，同时阻止同 ID 并发穿透
      * </p>
@@ -275,24 +281,42 @@ public class ArticleServiceImpl extends ServiceImpl<ArticleMapper, Article> impl
                 vo.setTagIds(tags.stream().map(TagBriefDTO::getId).collect(Collectors.toList()));
             }
 
-            articleMapper.incrementViews(id);
-            // 阅读历史改走事务性 outbox 事件（交互域消费后写自己的 cms_read_history，含标题/封面快照）
-            // 这样文章模块不再直接写交互域的表；阅读事件失败不影响详情主流程
-            try {
-                Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-                if (auth != null && auth.getPrincipal() instanceof UserPrincipal) {
-                    Long userId = ((UserPrincipal) auth.getPrincipal()).getId();
-                    eventPublisher.publish(
-                            "ARTICLE_READ",
-                            ContentMqConstants.ARTICLE_READ_EXCHANGE,
-                            ContentMqConstants.ARTICLE_READ_ROUTING_KEY,
-                            new ArticleReadEvent(userId, id, vo.getTitle(), vo.getCover(),
-                                    System.currentTimeMillis()));
-                }
-            } catch (Exception ignored) { /* 阅读事件写入失败不影响主流程 */ }
         }
         // 返回 null 而非抛异常：让 sync 锁保护并发穿透（多个请求查同一不存在ID时只查一次DB）
         return vo;
+    }
+
+    /**
+     * 记录一次公开文章阅读：自增阅读量并写阅读历史 outbox 事件
+     * <p>
+     * 由 BFF 在读取详情缓存之后调用，保证每次访问都计数，而不是只在缓存未命中时计数。
+     * 返回自增后的阅读量；文章不存在或未发布（并发下架）时返回 null。
+     * 标题/封面由 BFF 从刚读取的详情快照传入，作为阅读历史记录。
+     * </p>
+     */
+    @Override
+    public Integer recordPublicView(Long id, String title, String cover) {
+        int updated = articleMapper.incrementPublicViews(id);
+        if (updated == 0) {
+            return null;
+        }
+        Integer views = articleMapper.selectViews(id);
+        Long userId = null;
+        try {
+            Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+            if (auth != null && auth.getPrincipal() instanceof UserPrincipal) {
+                userId = ((UserPrincipal) auth.getPrincipal()).getId();
+                eventPublisher.publish(
+                        "ARTICLE_READ",
+                        ContentMqConstants.ARTICLE_READ_EXCHANGE,
+                        ContentMqConstants.ARTICLE_READ_ROUTING_KEY,
+                        new ArticleReadEvent(userId, id, title, cover, System.currentTimeMillis()));
+            }
+        } catch (Exception e) {
+            // 阅读事件在独立短事务中写入；失败不回滚已提交的阅读量
+            log.warn("发布文章阅读事件失败: articleId={}, userId={}", id, userId, e);
+        }
+        return views;
     }
 
     /**
