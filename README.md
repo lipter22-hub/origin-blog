@@ -8,7 +8,7 @@
   <img src="https://img.shields.io/badge/Spring_Cloud-2025.0.0-6DB33F?logo=spring" alt="Spring Cloud">
   <img src="https://img.shields.io/badge/Nacos-3.0.3-00A3E0" alt="Nacos 3">
   <img src="https://img.shields.io/badge/Services-6-blue" alt="6 services">
-  <img src="https://img.shields.io/badge/Tests-172-success" alt="172 tests">
+  <img src="https://img.shields.io/badge/Tests-188-success" alt="188 tests">
   <img src="https://img.shields.io/badge/CI-Gitee_Go-orange" alt="Gitee Go CI">
   <img src="https://img.shields.io/badge/license-MIT-green" alt="MIT">
 </p>
@@ -27,7 +27,7 @@
 - 异步一致性：RabbitMQ + 内容域 Outbox + Relay
 - 稳定性：Resilience4j 熔断降级、Nacos Config 热更新限流
 - AI 能力：DashScope Embedding + Milvus + RAG 问答
-- 工程化：Docker Compose、Caddy、172 个测试、Gitee Go CI
+- 工程化：Docker Compose、Caddy、188 个测试、Gitee Go CI
 
 > 这是个人学习项目，重点是微服务拆分、服务治理和工程化实践，不是商业化 CMS。
 
@@ -125,7 +125,7 @@ flowchart LR
 
 ### 6. 工程化
 
-- JUnit 5 + Mockito + ArchUnit，共 172 个测试
+- JUnit 5 + Mockito + ArchUnit，共 188 个测试
 - Gitee Go 流水线：编译、单测、架构测试
 - Docker Compose 本地全容器编排；服务器使用 `docker-compose.server.yml` + Caddy
 
@@ -365,7 +365,7 @@ cd backend
 mvn -B test
 ```
 
-- 172 个测试，0 失败
+- 188 个测试，0 失败
 - 包含 admin 的 SpringBootTest 隔离、用户/互动服务单测、ArchUnit 模块边界测试
 - Gitee Go 流水线：编译 → 单测 → 架构测试
 - 主分支保护规则要求 PR 通过 `后端质量门禁（PR）`
