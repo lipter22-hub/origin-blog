@@ -105,6 +105,9 @@ async function loadArticle() {
     const res = await getArticleDetail(id)
     if (res.data) {
       article.value = res.data
+      // 后端对游客返回 null，统一归一化为 false，避免模板和后续逻辑依赖隐式假值
+      article.value.liked = res.data.liked === true
+      article.value.favorited = res.data.favorited === true
       updatePageMeta(res.data)  // SEO动态设置title/meta/OG
       if (res.data.content) {
         const { headings, html } = extractToc(res.data.content)

@@ -11,6 +11,7 @@ import org.example.cmsadmin.common.result.PageResult;
 import org.example.cmsadmin.common.result.Result;
 import org.example.cmsadmin.modules.article.dto.ArticleBriefDTO;
 import java.time.LocalDateTime;
+import org.example.cmsadmin.modules.article.vo.ArticlefavoritesAndlikeStatusVO;
 import org.example.cmsadmin.modules.series.dto.SeriesCreateParam;
 import org.example.cmsadmin.modules.article.dto.ArticlePublishResultDTO;
 import org.example.cmsadmin.modules.article.dto.ArticleDraftParam;
@@ -264,6 +265,10 @@ public class ContentGateway {
      */
     public PageResult<PublicArticleVO> pageFavorites(int pageNum, int pageSize, Long userId) {
         return call(() -> articleClient.pageFavorites(pageNum, pageSize, userId));
+    }
+
+    public ArticlefavoritesAndlikeStatusVO getArticlefavoritesAndlikeStatus(Long userId, Long articleId) {
+        return call(() -> articleClient.getArticlefavoritesAndlikeStatus(userId, articleId));
     }
 
     /**

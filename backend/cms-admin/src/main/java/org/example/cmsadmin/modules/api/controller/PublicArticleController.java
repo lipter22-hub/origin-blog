@@ -16,6 +16,7 @@ import org.example.cmsadmin.integration.user.AccessLogWriter;
 import org.example.cmsadmin.integration.interaction.InteractionGateway;
 import org.example.cmsadmin.modules.article.dto.PublicArticleQueryParam;
 import org.example.cmsadmin.modules.api.dto.PublicSearchParam;
+import org.example.cmsadmin.modules.article.vo.ArticlefavoritesAndlikeStatusVO;
 import org.example.cmsadmin.modules.article.vo.PublicArticleVO;
 import org.example.cmscommon.web.security.UserPrincipal;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -298,6 +299,20 @@ public class PublicArticleController {
             vo.setViews(views);
         }
         recordAccess(id, request);
+        Long userId = null;
+        // 获取当前用户ID
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        // 判断当前用户是否登录
+        if (auth != null && auth.getPrincipal() instanceof UserPrincipal principal) {
+            userId = principal.getId();
+            try {
+                ArticlefavoritesAndlikeStatusVO status = contentGateway.getArticlefavoritesAndlikeStatus(userId, id);
+                vo.setFavorited(status.isFavorited());
+                vo.setLiked(status.isLiked());
+            } catch (Exception e) {
+                log.warn("获取文章点赞收藏状态失败: userId={}, articleId={}", userId, id, e);
+            }
+        }
         return Result.success(vo);
     }
 

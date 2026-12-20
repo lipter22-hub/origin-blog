@@ -10,6 +10,7 @@ import org.example.cmscontent.modules.article.dto.My_ArticleQueryParam;
 import org.example.cmscontent.modules.article.entity.Article;
 import org.example.cmscontent.modules.article.vo.ArticleVO;
 import org.example.cmscontent.modules.article.dto.PublicArticleQueryParam;
+import org.example.cmscontent.modules.article.vo.ArticlefavoritesAndlikeStatusVO;
 import org.example.cmscontent.modules.article.vo.PublicArticleVO;
 import org.example.cmscontent.modules.article.vo.TopAuthorVO;
 
@@ -175,4 +176,13 @@ public interface ArticleMapper extends BaseMapper<Article> {
      * @return [{id, title, views, categoryName, authorName}]
      */
     List<Map<String, Object>> selectTopArticlesByAuthor(@Param("authorId") Long authorId);
+
+    /**
+     * 查询文章收藏和点赞状态
+     *
+     * @param articleId 文章ID
+     * @param userId 用户ID
+     * @return 文章收藏和点赞状态
+     */
+    ArticlefavoritesAndlikeStatusVO selectArticlefavoritesAndlikeStatus( @Param("userId") Long userId,@Param("articleId") Long articleId);
 }

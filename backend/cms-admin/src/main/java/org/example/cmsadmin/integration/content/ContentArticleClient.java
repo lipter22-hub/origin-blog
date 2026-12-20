@@ -16,6 +16,7 @@ import org.example.cmsadmin.modules.article.dto.DashboardContentStatsDTO;
 import org.example.cmsadmin.modules.article.dto.EditorArticleStatsDTO;
 import org.example.cmsadmin.modules.article.dto.PublicArticleQueryParam;
 import org.example.cmsadmin.modules.article.vo.ArticleVersionVO;
+import org.example.cmsadmin.modules.article.vo.ArticlefavoritesAndlikeStatusVO;
 import org.example.cmsadmin.modules.article.vo.PublicArticleVO;
 import org.example.cmsadmin.modules.article.vo.TopAuthorVO;
 import org.springframework.cloud.openfeign.FeignClient;
@@ -205,6 +206,9 @@ public interface ContentArticleClient {
     Result<PageResult<PublicArticleVO>> pageFavorites(@RequestParam("pageNum") int pageNum,
                                                       @RequestParam("pageSize") int pageSize,
                                                       @RequestParam("userId") Long userId);
+
+    @GetMapping("/internal/content/articles/favoritesAndlikeStatus")
+    Result<ArticlefavoritesAndlikeStatusVO> getArticlefavoritesAndlikeStatus(@RequestParam("userId") Long userId, @RequestParam("articleId") Long articleId);
 
     /**
      * 编辑回显

@@ -362,4 +362,18 @@
         LIMIT 10
     </select>
 
+    <!-- 文章收藏和点赞状态  -->
+    <select id="selectArticlefavoritesAndlikeStatus"
+            resultType="org.example.cmscontent.modules.article.vo.ArticlefavoritesAndlikeStatusVO">
+        SELECT
+            EXISTS (
+                SELECT 1 FROM cms_article_like
+                WHERE article_id = #{articleId} AND user_id = #{userId}
+            ) AS liked,
+            EXISTS (
+                SELECT 1 FROM cms_article_favorite
+                WHERE article_id = #{articleId} AND user_id = #{userId}
+            ) AS favorited
+    </select>
+
 </mapper>

@@ -18,6 +18,7 @@ import org.example.cmscontent.modules.article.dto.My_ArticleQueryParam;
 import org.example.cmscontent.modules.article.entity.Article;
 import org.example.cmscontent.modules.article.vo.ArticleVO;
 import org.example.cmscontent.modules.article.dto.PublicArticleQueryParam;
+import org.example.cmscontent.modules.article.vo.ArticlefavoritesAndlikeStatusVO;
 import org.example.cmscontent.modules.article.vo.PublicArticleVO;
 import org.example.cmscontent.modules.article.vo.TopAuthorVO;
 
@@ -566,4 +567,13 @@ public interface ArticleService {
      * @return 本次发布的条数
      */
     int publishDueScheduledArticles();
+
+    /**
+     * 获取文章收藏和点赞状态
+     *
+     * @param userId    用户ID
+     * @param articleId 文章ID
+     * @return 收藏和点赞状态
+     */
+    ArticlefavoritesAndlikeStatusVO getFavoritesAndLikeStatus(Long userId, Long articleId);
 }

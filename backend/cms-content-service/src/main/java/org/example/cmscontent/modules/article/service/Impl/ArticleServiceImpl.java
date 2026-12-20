@@ -12,6 +12,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.example.cmscontent.config.ContentOssProperties;
 import org.example.cmscontent.config.ContentMqConstants;
 import org.example.cmscontent.event.ContentEventPublisher;
+import org.example.cmscontent.modules.article.vo.ArticlefavoritesAndlikeStatusVO;
 import org.example.cmscontracts.event.ArticleReadEvent;
 import org.example.cmscontracts.event.ArticleSnapshotChangedEvent;
 import org.example.cmsadmin.common.exception.BusinessException;
@@ -1260,6 +1261,7 @@ public class ArticleServiceImpl extends ServiceImpl<ArticleMapper, Article> impl
         return due.size();
     }
 
+
     /**
      * {@inheritDoc}
      *
@@ -1393,5 +1395,17 @@ public class ArticleServiceImpl extends ServiceImpl<ArticleMapper, Article> impl
         eventPublisher.publish("ARTICLE_SNAPSHOT_CHANGED",
                 ContentMqConstants.ARTICLE_SNAPSHOT_EXCHANGE,
                 ContentMqConstants.ARTICLE_SNAPSHOT_ROUTING_KEY, event);
+    }
+
+    /**
+     * 获取文章点赞和收藏状态
+     *
+     * @param userId    用户ID
+     * @param articleId 文章ID
+     * @return 文章点赞和收藏状态
+     */
+    @Override
+    public ArticlefavoritesAndlikeStatusVO getFavoritesAndLikeStatus(Long userId, Long articleId) {
+        return articleMapper.selectArticlefavoritesAndlikeStatus(userId, articleId);
     }
 }

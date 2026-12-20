@@ -16,6 +16,7 @@ import org.example.cmscontent.modules.article.dto.DashboardContentStatsDTO;
 import org.example.cmscontent.modules.article.dto.EditorArticleStatsDTO;
 import org.example.cmscontent.modules.article.dto.PublicArticleQueryParam;
 import org.example.cmscontent.modules.article.service.ArticleService;
+import org.example.cmscontent.modules.article.vo.ArticlefavoritesAndlikeStatusVO;
 import org.example.cmscontent.modules.article.vo.PublicArticleVO;
 import org.example.cmscontent.modules.article.vo.TopAuthorVO;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -343,5 +344,18 @@ public class InternalArticleReadController {
     @GetMapping("/editor-stats")
     public Result<EditorArticleStatsDTO> getEditorArticleStats(@RequestParam(required = false) Long authorId) {
         return Result.success(articleService.getEditorArticleStats(authorId));
+    }
+
+    /**
+     * 获取文章收藏和点赞状态
+     *
+     * @param userId
+     * @param articleId
+     * @return
+     */
+    @GetMapping("/favoritesAndlikeStatus")
+    public Result<ArticlefavoritesAndlikeStatusVO> getFavoritesAndLikeStatus(@RequestParam("userId") Long userId, @RequestParam("articleId") Long articleId) {
+        ArticlefavoritesAndlikeStatusVO status = articleService.getFavoritesAndLikeStatus(userId, articleId);
+        return Result.success(status);
     }
 }
